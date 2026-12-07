@@ -1,4 +1,4 @@
-package com.asyncapi.kmp.jsinterpreter
+package com.asyncapi.kmp.jsinterpreter.parser
 
 /**
  * Script text plus a display name for messages. Line numbers are 0-based; line terminators are

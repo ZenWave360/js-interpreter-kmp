@@ -1,4 +1,4 @@
-package com.asyncapi.kmp.jsinterpreter
+package com.asyncapi.kmp.jsinterpreter.parser
 
 /**
  * Lexical or syntax error (an ECMAScript early `SyntaxError`).

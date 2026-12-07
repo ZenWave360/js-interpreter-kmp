@@ -1,4 +1,4 @@
-package com.asyncapi.kmp.jsinterpreter
+package com.asyncapi.kmp.jsinterpreter.parser
 
 /**
  * One lexed token: kind plus source span. `line`/`col` are 0-based ([positionDisplay] is 1-based).

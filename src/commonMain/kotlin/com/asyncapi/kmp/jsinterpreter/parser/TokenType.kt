@@ -1,4 +1,4 @@
-package com.asyncapi.kmp.jsinterpreter
+package com.asyncapi.kmp.jsinterpreter.parser
 
 /**
  * Token kinds produced by [JsLexer].
