@@ -1,4 +1,4 @@
-# Pinned test262 subset for js-interpreter-kmp (J.001, OQ21). Done for J.008 = every selected test PASS on JVM + JS.
+# Pinned test262 subset for js-interpreter-kmp (J.001, OQ21). Done for J.018 = every selected test PASS on JVM + JS.
 # test262 @ d5e73fc8 (same SHA as karate-v2 karate-js-test262), fetched by porting/tools/fetch-upstream.sh.
 #
 # Format: one rule per line, `<kind> <value> | <reason>`; `#` starts a comment.
@@ -8,7 +8,7 @@
 #   skip-flag <name>       drop tests whose frontmatter `flags` has <name>
 #   skip-include <file>    drop tests whose frontmatter `includes` has <file>
 # Every skip-* needs a reason. Base = upstream karate-js-test262/etc/expectations.yaml (marked "upstream"),
-# plus our scope cuts (D38: sync, sandboxed template helpers on JVM + JS). J.008 may only add skips with a
+# plus our scope cuts (D38: sync, sandboxed template helpers on JVM + JS). J.018 may only add skips with a
 # reason (e.g. per-test timeouts); dropping a rule that upstream does not pass needs a quirk/OQ entry.
 #
 # Out by omission (no `dir`): built-ins Promise, Proxy, Reflect, Symbol, BigInt, WeakMap, WeakSet, WeakRef,

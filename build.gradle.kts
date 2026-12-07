@@ -4,7 +4,7 @@ plugins {
     id("asyncapi.publish")
 }
 
-// test262 runner (J.001): off by default until J.008. Enable with `-Ptest262` (or env TEST262=1);
+// test262 runner (J.001): off by default until J.018. Enable with `-Ptest262` (or env TEST262=1);
 // `-Ptest262.filter=<path prefix>` narrows the run; `-Ptest262.strict` fails the build on any FAIL.
 // test262 sources: $UPSTREAM_DIR/test262 (worktrees) or <repo>/.upstream/test262 (fetch-upstream.sh).
 val test262Enabled = providers.gradleProperty("test262").isPresent ||

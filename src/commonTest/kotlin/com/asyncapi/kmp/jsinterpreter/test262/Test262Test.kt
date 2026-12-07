@@ -11,7 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Pinned test262 subset (D38). Off by default until J.008:
+ * Pinned test262 subset (D38). Off by default until J.018:
  * `./gradlew :js-interpreter-kmp:jvmTest -Ptest262 [-Ptest262.filter=test/built-ins/JSON] [-Ptest262.strict] --tests '*Test262Test*'`
  * (`jsNodeTest` for JS). Needs `sh porting/tools/fetch-upstream.sh` (or `UPSTREAM_DIR=<checkout>/.upstream`).
  * Report: `js-interpreter-kmp/build/test262/results-<platform>.txt`.
