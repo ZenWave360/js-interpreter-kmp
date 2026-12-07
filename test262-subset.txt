@@ -1,0 +1,185 @@
+# Pinned test262 subset for js-interpreter-kmp (J.001, OQ21). Done for J.008 = every selected test PASS on JVM + JS.
+# test262 @ d5e73fc8 (same SHA as karate-v2 karate-js-test262), fetched by porting/tools/fetch-upstream.sh.
+#
+# Format: one rule per line, `<kind> <value> | <reason>`; `#` starts a comment.
+#   dir <path>             include every *.js below <path> (recursive; *_FIXTURE.js never)
+#   skip-path <glob>       drop matching paths (`*` within a segment, `**` across segments)
+#   skip-feature <name>    drop tests whose frontmatter `features` has <name>
+#   skip-flag <name>       drop tests whose frontmatter `flags` has <name>
+#   skip-include <file>    drop tests whose frontmatter `includes` has <file>
+# Every skip-* needs a reason. Base = upstream karate-js-test262/etc/expectations.yaml (marked "upstream"),
+# plus our scope cuts (D38: sync, sandboxed template helpers on JVM + JS). J.008 may only add skips with a
+# reason (e.g. per-test timeouts); dropping a rule that upstream does not pass needs a quirk/OQ entry.
+#
+# Out by omission (no `dir`): built-ins Promise, Proxy, Reflect, Symbol, BigInt, WeakMap, WeakSet, WeakRef,
+# FinalizationRegistry, ArrayBuffer, SharedArrayBuffer, DataView, Atomics, TypedArray*, Uint8Array, Temporal,
+# Iterator, Async*/Generator* prototypes and functions, ShadowRealm, (Async)DisposableStack, SuppressedError,
+# AbstractModuleSource, ThrowTypeError; language import/export/module-code; intl402, annexB, staging.
+
+# --- language ---
+dir test/language/arguments-object
+dir test/language/asi
+dir test/language/block-scope
+dir test/language/comments
+dir test/language/computed-property-names
+dir test/language/destructuring
+dir test/language/directive-prologue
+dir test/language/eval-code
+dir test/language/expressions
+dir test/language/function-code
+dir test/language/future-reserved-words
+dir test/language/global-code
+dir test/language/identifier-resolution
+dir test/language/identifiers
+dir test/language/keywords
+dir test/language/line-terminators
+dir test/language/literals
+dir test/language/punctuators
+dir test/language/reserved-words
+dir test/language/rest-parameters
+dir test/language/source-text
+dir test/language/statementList
+dir test/language/statements
+dir test/language/types
+dir test/language/white-space
+
+# --- built-ins ---
+dir test/built-ins/AggregateError
+dir test/built-ins/Array
+dir test/built-ins/ArrayIteratorPrototype
+dir test/built-ins/Boolean
+dir test/built-ins/Date
+dir test/built-ins/decodeURI
+dir test/built-ins/decodeURIComponent
+dir test/built-ins/encodeURI
+dir test/built-ins/encodeURIComponent
+dir test/built-ins/Error
+dir test/built-ins/eval
+dir test/built-ins/Function
+dir test/built-ins/global
+dir test/built-ins/Infinity
+dir test/built-ins/isFinite
+dir test/built-ins/isNaN
+dir test/built-ins/JSON
+dir test/built-ins/Map
+dir test/built-ins/MapIteratorPrototype
+dir test/built-ins/Math
+dir test/built-ins/NaN
+dir test/built-ins/NativeErrors
+dir test/built-ins/Number
+dir test/built-ins/Object
+dir test/built-ins/parseFloat
+dir test/built-ins/parseInt
+dir test/built-ins/RegExp
+dir test/built-ins/RegExpStringIteratorPrototype
+dir test/built-ins/Set
+dir test/built-ins/SetIteratorPrototype
+dir test/built-ins/String
+dir test/built-ins/StringIteratorPrototype
+dir test/built-ins/undefined
+
+# --- paths ---
+skip-path test/language/**/class/** | upstream: class conformance tail path-skipped (class semantics not done upstream)
+skip-path test/language/expressions/super/** | upstream: object-literal super edge cases not done
+skip-path test/language/statements/with/** | upstream: with-statement, illegal in strict code
+skip-path test/language/eval-code/direct/** | upstream: direct-eval environment semantics
+skip-path test/language/expressions/async-*/** | async functions/generators: upstream runs them on JVM virtual threads, no Kotlin/JS equivalent (OQ21)
+skip-path test/language/statements/async-*/** | same as async-*
+skip-path test/language/expressions/await/** | same as async-*
+skip-path test/language/statements/for-await-of/** | async iteration (upstream skips the feature)
+skip-path test/language/expressions/generators/** | generators: upstream runs them on JVM virtual threads (OQ21)
+skip-path test/language/statements/generators/** | same as generators
+skip-path test/language/expressions/yield/** | same as generators
+skip-path test/language/expressions/dynamic-import/** | upstream: no modules
+skip-path test/language/expressions/import.meta/** | upstream: no modules
+skip-path test/language/expressions/new.target/** | upstream: new.target not supported
+skip-path test/language/statements/using/** | upstream: explicit resource management
+skip-path test/language/statements/await-using/** | upstream: explicit resource management
+skip-path test/built-ins/Array/fromAsync/** | async (Promise)
+skip-path test/built-ins/Function/prototype/toString/** | source-text retention + nativeFunctionMatcher (upstream skips the include)
+skip-path test/built-ins/RegExp/CharacterClassEscapes/** | exhaustive U+0000..U+10FFFF loops: too slow for a tree-walking interpreter in CI
+skip-path test/built-ins/RegExp/property-escapes/** | upstream: unicode property escapes
+skip-path test/built-ins/RegExp/unicodeSets/** | upstream: /v flag
+skip-path test/built-ins/RegExp/lookBehind/** | upstream: lookbehind
+skip-path test/built-ins/RegExp/match-indices/** | upstream: /d match indices
+
+# --- flags ---
+skip-flag module | upstream: no ES modules
+skip-flag async | needs Promise + async job queue (excluded, OQ21)
+skip-flag CanBlockIsTrue | upstream: no shared-memory agents
+skip-flag CanBlockIsFalse | upstream: CanBlock not modeled
+
+# --- features ---
+skip-feature Symbol | upstream: no Symbol primitive (well-knowns are string-keyed stand-ins)
+skip-feature Symbol.toStringTag | upstream: needs Symbol primitive
+skip-feature Symbol.asyncIterator | upstream: async iteration
+skip-feature class | upstream: class conformance not done
+skip-feature class-fields-public | upstream: class
+skip-feature class-fields-private | upstream: class
+skip-feature class-methods-private | upstream: class
+skip-feature class-static-fields-public | upstream: class
+skip-feature class-static-fields-private | upstream: class
+skip-feature class-static-methods-private | upstream: class
+skip-feature class-static-block | upstream: class
+skip-feature decorators | upstream: class
+skip-feature Proxy | upstream: not implemented
+skip-feature Reflect | upstream: not implemented
+skip-feature Reflect.construct | upstream: Reflect
+skip-feature Reflect.set | upstream: Reflect
+skip-feature Reflect.setPrototypeOf | upstream: Reflect
+skip-feature async-functions | upstream: JVM virtual threads, no Kotlin/JS equivalent (OQ21)
+skip-feature async-iteration | upstream: not supported
+skip-feature generators | upstream: JVM virtual threads, no Kotlin/JS equivalent (OQ21)
+skip-feature Promise | excluded with async (OQ21)
+skip-feature Promise.allSettled | Promise
+skip-feature Promise.any | Promise
+skip-feature Promise.prototype.finally | Promise
+skip-feature promise-with-resolvers | Promise
+skip-feature promise-try | Promise
+skip-feature top-level-await | modules + async
+skip-feature Array.fromAsync | async
+skip-feature BigInt | upstream uses java.math.BigInteger; no common-Kotlin big integer, not needed by helpers (OQ21)
+skip-feature WeakMap | upstream non-weak stand-ins; not needed by helpers
+skip-feature WeakSet | same as WeakMap
+skip-feature WeakRef | upstream: not implemented
+skip-feature FinalizationRegistry | upstream: not implemented
+skip-feature host-gc-required | needs $262.gc
+skip-feature IsHTMLDDA | needs host $262.IsHTMLDDA (browser legacy)
+skip-feature cross-realm | upstream: no $262.createRealm
+skip-feature ShadowRealm | realms
+skip-feature Temporal | upstream: not implemented
+skip-feature TypedArray | upstream: only Uint8Array (dropped here)
+skip-feature Float16Array | upstream: not implemented
+skip-feature ArrayBuffer | upstream: not implemented
+skip-feature resizable-arraybuffer | upstream: not implemented
+skip-feature SharedArrayBuffer | upstream: not implemented
+skip-feature DataView | upstream: not implemented
+skip-feature Atomics | upstream: not supported
+skip-feature uint8array-base64 | Uint8Array dropped
+skip-feature iterator-helpers | Iterator global absent upstream
+skip-feature regexp-lookbehind | upstream: not implemented
+skip-feature regexp-unicode-property-escapes | upstream: not implemented
+skip-feature regexp-match-indices | upstream: not implemented
+skip-feature regexp-duplicate-named-groups | upstream: not implemented
+skip-feature regexp-v-flag | upstream: not implemented
+skip-feature dynamic-import | upstream: no modules
+skip-feature import-defer | modules
+skip-feature import-attributes | modules
+skip-feature json-modules | modules
+skip-feature source-phase-imports | modules
+skip-feature tail-call-optimization | upstream: not guaranteed
+skip-feature Math.sumPrecise | upstream: not implemented
+skip-feature explicit-resource-management | upstream: not implemented
+skip-feature new.target | upstream: not supported
+
+# --- harness includes ---
+skip-include nativeFunctionMatcher.js | upstream: Function.prototype.toString internals
+skip-include detachArrayBuffer.js | upstream: ArrayBuffer
+skip-include testTypedArray.js | upstream: TypedArray
+skip-include testAtomics.js | upstream: Atomics
+skip-include testBigIntTypedArray.js | upstream: TypedArray
+skip-include testIntl.js | upstream: Intl
+skip-include proxyTrapsHelper.js | upstream: Proxy
+skip-include asyncHelpers.js | async (OQ21)
+skip-include promiseHelper.js | Promise (OQ21)
+skip-include temporalHelpers.js | Temporal
