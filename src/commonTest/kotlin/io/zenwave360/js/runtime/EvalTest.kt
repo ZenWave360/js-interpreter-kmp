@@ -19,7 +19,8 @@ import kotlin.test.assertTrue
  * `arrayLiteralSpread`, `optionalChainYieldsUndefinedNotNull` (JSON row in JsonMathRowsTest), `symbolWellKnownKeys`,
  * `symbolToPrimitiveDispatch`. Enabled by J.012 in EvalBuiltinsTest: `boxedPrimitives`, `typeofCallable`,
  * `newExpressionChaining`, `forOfLoop`, `trailingDotNumbers`, `labelledBreak`.
- * Deferred to J.017 (host number conversion: integral doubles as Long): `numbers`, `bitwise`.
+ * `numbers`, `bitwise` (host number conversion: integral doubles as Int / Long) are in
+ * `io.zenwave360.js.HostBridgeTest` (J.017).
  */
 internal class EvalTest : EvalSupport() {
 

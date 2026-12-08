@@ -54,6 +54,14 @@ internal class Engine {
     /** Wall-clock budget per outermost eval in milliseconds; 0 = unlimited. */
     var timeoutMillis: Long = 0
 
+    /** Host <-> JS conversion (J.017), created on first use. */
+    val bridge: HostBridge get() = hostBridge ?: HostBridge(this).also { hostBridge = it }
+
+    private var hostBridge: HostBridge? = null
+
+    /** Names of global function declarations, first declaration order (strings only, never JS values). */
+    private val declaredFunctions = LinkedHashSet<String>()
+
     private var steps: Long = 0
     private var deadline: TimeMark? = null
     private var evalDepth = 0
@@ -106,6 +114,8 @@ internal class Engine {
         } finally {
             exit(prev)
             evalDepth--
+            // host views are identity-cached per outermost host entry only
+            if (evalDepth == 0) hostBridge?.clearViews()
         }
     }
 
@@ -135,7 +145,16 @@ internal class Engine {
         }
     }
 
-    private fun evalInternal(program: Node, localVars: Map<String, Any?>?): Any? {
+    /** [eval] for the public API: the raw JS completion value (the caller converts with [bridge]). */
+    fun evalForHost(text: String, sourceName: String): Any? = evalInternal(parse(Source(text, sourceName)), null, false)
+
+    private fun evalInternal(program: Node, localVars: Map<String, Any?>?, convert: Boolean = true): Any? {
+        if (localVars == null) {
+            for (i in 0 until program.size) {
+                val stmt = program[i]
+                if (Interpreter.isFunctionDeclarationStatement(stmt)) declaredFunctions.add(stmt.first()[1].text)
+            }
+        }
         try {
             return budgeted {
                 root.evalId++
@@ -145,17 +164,59 @@ internal class Engine {
                     val parent = CoreContext(root, null, -1, Node(NodeType.ROOT), ContextScope.GLOBAL, bindings)
                     CoreContext(root, parent, 0, program, ContextScope.GLOBAL, BindingsStore(localVars))
                 }
-                toJava(Interpreter.eval(program, context))
+                val result = Interpreter.eval(program, context)
+                if (convert) toJava(result) else result
             }
         } catch (e: Throwable) {
-            // host flow control, budget exhaustion, parse failures and already-structured errors: as is
-            if (e is FlowControlSignal || e is JsException || e is ParserException) throw e
-            // a stack overflow outside any function frame, or an error raised outside a statement
-            val jex = if (isStackOverflow(e)) JsErrorException.rangeError("Maximum call stack size exceeded") else e as? JsErrorException
-            val message = jex?.message ?: e.message ?: (e::class.simpleName ?: "error")
-            throw EngineException.at(message, e, jex?.errorName, jex?.jsMessage, program)
+            throw hostFacing(e, program)
         }
     }
+
+    /** A failure leaving the engine towards the host, structured as a [JsException] where it is a JS error. */
+    private fun hostFacing(e: Throwable, node: Node?): Throwable {
+        // host flow control, budget exhaustion, parse failures and already-structured errors: as is
+        if (e is FlowControlSignal || e is JsException || e is ParserException) return e
+        // a stack overflow outside any function frame, or an error raised outside a statement
+        val jex = if (isStackOverflow(e)) JsErrorException.rangeError("Maximum call stack size exceeded") else e as? JsErrorException
+        val message = jex?.message ?: e.message ?: (e::class.simpleName ?: "error")
+        return EngineException.at(message, e, jex?.errorName, jex?.jsMessage, node)
+    }
+
+    //=== host calls ===================================================================================================
+
+    /**
+     * Calls [fn] from the host with `this` = `undefined`: [args] converted host -> JS, the result JS -> host.
+     * Runs under the budget (fresh when outermost); an uncaught JS throw is a [JsException].
+     */
+    fun callFromHost(fn: JsCallable, args: List<Any?>): Any? {
+        val b = bridge
+        val jsArgs = arrayOfNulls<Any?>(args.size)
+        for (i in args.indices) jsArgs[i] = b.toJs(args[i])
+        val node = (fn as? JsFunctionNode)?.node
+        try {
+            return budgeted {
+                val context = CoreContext(root, null, 0, node ?: Node(NodeType.ROOT), ContextScope.GLOBAL, bindings)
+                val result = JsFunctionPrototype.invoke(fn, context, JsUndefined, jsArgs)
+                if (context.isError()) throw Interpreter.errorAsException(context, node ?: Node(NodeType.ROOT))
+                b.toHost(result)
+            }
+        } catch (e: Throwable) {
+            throw hostFacing(e, node)
+        }
+    }
+
+    /** Calls the global function [name] from the host (TypeError when it is not a function). */
+    fun callFromHost(name: String, args: List<Any?>): Any? {
+        val fn = root.get(name)
+        if (fn !is JsCallable) {
+            val what = if (!root.hasKey(name)) "not defined" else "not a function"
+            throw EngineException("TypeError: $name is $what", null, "TypeError", "$name is $what")
+        }
+        return callFromHost(fn, args)
+    }
+
+    /** Global function declarations evaluated so far whose binding still holds a function, declaration order. */
+    fun functionNames(): List<String> = declaredFunctions.filter { bindings.getMember(it) is JsCallable }
 
     //=== bindings =====================================================================================================
 

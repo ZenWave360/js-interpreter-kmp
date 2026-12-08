@@ -3,6 +3,7 @@ package io.zenwave360.js
 
 import io.zenwave360.js.parser.ParserException
 import io.zenwave360.js.runtime.Engine
+import io.zenwave360.js.runtime.JsConsole
 import kotlin.jvm.JvmOverloads
 
 /**
@@ -11,7 +12,23 @@ import kotlin.jvm.JvmOverloads
  * parallel. Every failure surfaces as a [JsException] ([JsBudgetExceededException] when a budget runs
  * out).
  *
- * Host conversion of results (J.017): `undefined` -> `null`, numbers / strings / booleans as is.
+ * Host -> JS (arguments, [put]): `null`; `String`, `Boolean`, `Char` (string); any `Number` (`Int`,
+ * `Long`, `Double`, JVM `BigDecimal`, ...) as a JS number; `Map` (`String` keys) and `List` as live
+ * read-only views (no copy; nested values wrapped when read; cyclic / shared graphs fine: the same host
+ * object is the same JS object within one [eval] / [call], and a value [put] as a global is always that
+ * global's object); a [JsHostFunction] as a JS function. Writes
+ * to a view (`o.x = 1`, `delete o.x`, `arr.push(1)`) throw `TypeError`, also in sloppy mode. Any other
+ * host value is opaque: JS can hold it and hand it back, not inspect it (sandbox, no reflection).
+ *
+ * JS -> host (results of [eval], [get], [call], arguments of a [JsHostFunction]): `undefined` / `null`
+ * -> `null`; a number -> `Int` when integral in `Int` range, `Long` when integral beyond, else `Double`
+ * (fractions, `NaN`, infinities, `-0`); string -> `String`; boolean -> `Boolean`; array -> live read-only
+ * `List`; other object -> live read-only `Map` of its own enumerable string-keyed properties (accessor
+ * properties read `null`); function -> [JsFunctionHandle]; a host view -> the original host object.
+ * Returned views compare structurally (`equals` / `hashCode` of `java.util` collections, so a cyclic
+ * result must not be compared) and print as JSON (`toString`, cycle-safe).
+ *
+ * All conversions are lazy and identity-based: no copy, no structural walk of host or JS graphs.
  *
  * Upstream: karate-js/src/main/java/io/karatelabs/js/Engine.java (host-facing part).
  */
@@ -36,17 +53,59 @@ public class JsEngine {
         }
 
     /**
-     * Evaluates [source] as a script in this engine's global scope and returns its completion value.
-     * [sourceName] names the script in errors (`JsException.sourceName`, stack frames).
+     * Sink for `console.log` / `info` / `debug` / `warn` / `error`; `null` (default) = no `console` global
+     * (sandbox: scripts that call `console.log` then fail with a `ReferenceError`).
+     */
+    public var logger: JsLogger? = null
+        set(value) {
+            field = value
+            if (value == null) engine.remove("console") else engine.putRootBinding("console", JsConsole.create(value))
+        }
+
+    /**
+     * Evaluates [source] as a script in this engine's global scope and returns its completion value,
+     * converted to a host value. [sourceName] names the script in errors (`JsException.sourceName`, stack
+     * frames).
      */
     @JvmOverloads
     public fun eval(source: String, sourceName: String = "<eval>"): Any? {
         try {
-            return engine.eval(source, sourceName)
+            return engine.bridge.toHost(engine.evalForHost(source, sourceName))
         } catch (e: ParserException) {
             throw JsException(
                 e.message ?: "SyntaxError", e, "SyntaxError", e.message?.substringBefore('\n'), sourceName, e.line, e.column,
             )
         }
+    }
+
+    /**
+     * Calls the global function [name] with [args] (converted host -> JS), `this` = `undefined`; returns
+     * the converted result. Runs under [maxSteps] / [timeoutMillis] (a fresh budget, like [eval]). Throws
+     * [JsException] (`TypeError` when [name] is not a function, or the JS error the call threw).
+     */
+    public fun call(name: String, vararg args: Any?): Any? = engine.callFromHost(name, args.asList())
+
+    /**
+     * Names of the top-level `function` declarations evaluated so far by [eval], in first-declaration
+     * order, whose global still holds a function. All names are listed (`_private` ones included: hosts
+     * apply their own naming rules).
+     */
+    public fun functionNames(): List<String> = engine.functionNames()
+
+    /** The global [name] converted to a host value; `null` when unbound (or `null` / `undefined`). */
+    public fun get(name: String): Any? = engine.bridge.toHost(engine.root.get(name))
+
+    /**
+     * Sets the global [name] to [value] (converted host -> JS: a `Map` / `List` becomes a live read-only
+     * view, a [JsHostFunction] a function named [name]). Overwrites a script global of the same name.
+     */
+    public fun put(name: String, value: Any?) {
+        engine.put(name, engine.bridge.toGlobal(name, value))
+    }
+
+    /** Removes the global [name] (a later read is a `ReferenceError`); no-op when unbound. */
+    public fun remove(name: String) {
+        engine.bridge.unpin(name)
+        engine.remove(name)
     }
 }

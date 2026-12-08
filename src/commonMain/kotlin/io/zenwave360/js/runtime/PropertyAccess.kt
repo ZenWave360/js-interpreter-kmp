@@ -593,6 +593,8 @@ internal object PropertyAccess {
                 val result = obj.getMember(name, obj, context)
                 return if (isFound(result)) result else UNDEFINED
             }
+            // host views (J.017): an own host null stays null
+            is HostView -> return obj.jsGet(name, context)
             is ObjectLike -> {
                 val result = obj.getMember(name, obj, context)
                 if (isFound(result)) return result

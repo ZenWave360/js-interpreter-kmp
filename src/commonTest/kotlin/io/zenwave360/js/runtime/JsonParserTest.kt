@@ -30,7 +30,8 @@ internal class JsonParserTest {
         assertEquals("\u00E9", JsonParser.parse("\"\\u00E9\""))
         assertEquals("A", JsonParser.parse("\"\\u0041\""))
         assertEquals("\uD83D\uDE00", JsonParser.parse("\"\\uD83D\\uDE00\""))
-        assertEquals("\uD83D", JsonParser.parse("\"\\uD83D\""))
+        // built at run time: a lone-surrogate string literal can compile to '?' on Kotlin/JS
+        assertEquals(Char(0xD83D).toString(), JsonParser.parse("\"\\uD83D\""))
     }
 
     @Test

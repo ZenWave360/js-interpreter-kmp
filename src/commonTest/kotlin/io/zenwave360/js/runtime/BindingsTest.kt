@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 /**
  * Upstream: karate-js/src/test/java/io/karatelabs/js/BindingsTest.java (raw store tests). Engine-driven
  * ones (auto-unwrap of Date / boxed primitives / undefined via `Engine.get`/`getBindings`, `evalWith`,
- * `JsFunctionWrapper`, function round trip) are deferred to J.009/J.017. Level push/pop, captured
+ * `JsFunctionWrapper`, function round trip) are in `io.zenwave360.js.HostBridgeTest` (J.017, public API). Level push/pop, captured
  * stores and the [Bindings] view are tested beyond upstream.
  */
 class BindingsTest {

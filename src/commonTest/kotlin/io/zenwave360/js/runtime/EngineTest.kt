@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
  * [JsBuiltinMethod]s here (upstream `JavaCallable` / `JavaInvokable`, J.017). Deferred: host `Map` globals
  * (`testPropertyAccessOnNullDoesNotResolveScopeVariable`, `testOptionalChainingOnNullStillReturnsUndefined`,
  * `testEvalWithImplicitGlobalStaysLocal`, `testIifeConstLetIsolation`, `testQuotesWithinStringLiterals`,
- * `testBimodalCallableNamespace`: J.017); `testFunctionWithinFunction` (`replace`/`split`/`map`/`Math`,
+ * `testBimodalCallableNamespace`: ported / dropped in `io.zenwave360.js.HostBridgeTest`, J.017); `testFunctionWithinFunction` (`replace`/`split`/`map`/`Math`,
  * J.011–J.014); built-in prototype / constructor isolation rows needing `Array` / `String` / `Number` /
  * `Object` (`testBuiltinPrototypeExtension`, `testBuiltinConstructorStateResetBetweenEngines`,
  * `testBuiltinPrototypeStateResetBetweenEngines`, `testLivePrototypeIsolationBetweenConcurrentEngines`:

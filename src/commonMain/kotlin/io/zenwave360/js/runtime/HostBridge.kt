@@ -1,0 +1,328 @@
+// Copyright (c) 2025 Karate Labs; (c) 2026 ZenWave's Authors and Contributors. MIT, see LICENSE and NOTICE.
+package io.zenwave360.js.runtime
+
+import io.zenwave360.js.JsException
+import io.zenwave360.js.JsFunctionHandle
+import io.zenwave360.js.JsHostFunction
+
+/**
+ * Host <-> JS value conversion of one [Engine] (`docs/host-contract.md`). Sandboxed: no reflection, no
+ * host class access (D38); only `Map`, `List`, [JsHostFunction] and primitives cross, everything else is
+ * an opaque value JS can hold and hand back.
+ *
+ * Host -> JS ([toJs]): `null`, `String`, `Boolean` as is; `Char` -> string; numbers -> JS numbers (Int as
+ * is, any other `Number`, e.g. `Long`, `Double`, JVM `BigDecimal`, via `toDouble()`); `Map` -> a live
+ * read-only object view ([HostMapView], `String` keys only); `List` -> a live read-only array view
+ * ([HostListView]); [JsHostFunction] -> a JS function ([HostFunctionObject]). Views wrap lazily (a nested
+ * value is converted when read) and are cached by identity of the host object until the outermost host
+ * entry (eval / call) ends (views of globals put by the host for good), so `a.self === a` and cycles
+ * terminate (`JSON.stringify` reports them).
+ * Values that came from JS (the views below, function handles) unwrap to the original JS value.
+ *
+ * JS -> host ([toHost]): `undefined` -> `null`; numbers -> `Int` when integral in `Int` range, `Long` when
+ * integral beyond, else `Double` (fractions, NaN, infinities, `-0`); strings, booleans (boxed ones
+ * unwrapped); arrays -> live read-only `List` view ([JsArrayListView]); other objects -> live read-only
+ * `Map` view of the own enumerable string-keyed data properties ([JsObjectMapView]; accessors read
+ * `null`); functions -> [JsFunctionHandle]; host views -> the original host object; symbols -> their
+ * description string.
+ *
+ * Upstream: karate-js/src/main/java/io/karatelabs/js/{ExternalBridge,JavaUtils,JsJava}.java (behaviors
+ * only; reflection-based Java interop dropped, D38).
+ */
+internal class HostBridge(private val engine: Engine) {
+
+    /** Raw host object (by identity) -> its JS view; cleared at the end of each outermost host entry. */
+    private val views = IdentityMap<Any>()
+
+    /** Views of host values put as globals, by global name: identity survives the per-entry cache reset. */
+    private val pinned = LinkedHashMap<String, Any>()
+
+    private var viewIds = 0
+
+    fun nextViewId(): Int = ++viewIds
+
+    fun clearViews() = views.clear()
+
+    //=== host -> JS ===================================================================================================
+
+    fun toJs(value: Any?): Any? = toJs(value, null)
+
+    /** [name]: the property / global the value is read from (names a host function). */
+    fun toJs(value: Any?, name: String?): Any? = when (value) {
+        null -> null
+        is String, is Boolean, is Int -> value
+        is Number -> Terms.narrow(value.toDouble())
+        is Char -> value.toString()
+        // values that came from JS: the original
+        is HostView -> value
+        is JsObjectMapView -> value.target
+        is JsArrayListView -> value.target
+        is HostFunctionHandle -> value.fn
+        is Map<*, *> -> cached(value) { HostMapView(this, value) }
+        is List<*> -> cached(value) { HostListView(this, value) }
+        is JsHostFunction -> cached(value) { HostFunctionObject(this, value, name ?: "") }
+        else -> value // engine values as is; unknown host values opaque
+    }
+
+    /** [toJs] for the global [name] (host `put`): its view keeps its identity across evals. */
+    fun toGlobal(name: String, value: Any?): Any? {
+        val js = toJs(value, name)
+        if (js is HostView || js is HostFunctionObject) pinned[name] = js!! else pinned.remove(name)
+        return js
+    }
+
+    fun unpin(name: String) {
+        pinned.remove(name)
+    }
+
+    private fun pinnedView(raw: Any): Any? {
+        for (v in pinned.values) {
+            val r = if (v is HostView) v.raw else (v as HostFunctionObject).fn
+            if (r === raw) return v
+        }
+        return null
+    }
+
+    private inline fun cached(raw: Any, create: () -> Any): Any {
+        views.get(raw)?.let { return it }
+        pinnedView(raw)?.let { return it }
+        val view = create()
+        views.put(raw, view)
+        return view
+    }
+
+    //=== JS -> host ===================================================================================================
+
+    fun toHost(value: Any?): Any? = when (value) {
+        null, JsUndefined -> null
+        is String, is Boolean -> value
+        is Number -> numberToHost(value)
+        is JsSymbol -> value.toString()
+        is JsPrimitive -> toHost(value.jsValue)
+        is HostView -> value.raw
+        is HostFunctionObject -> value.fn
+        is JsFunctionWrapper -> HostFunctionHandle(engine, value.delegate)
+        is JsArray -> JsArrayListView(this, value)
+        is JsCallable -> HostFunctionHandle(engine, value)
+        is ObjectLike -> JsObjectMapView(this, value)
+        else -> value
+    }
+
+    companion object {
+        private const val TWO_63 = 9.223372036854775807E18
+
+        /** `Int` when integral in range, `Long` when integral beyond, else `Double` (`-0` stays `Double`). */
+        fun numberToHost(n: Number): Number {
+            // no `is Int` shortcut: on Kotlin/JS every JS number passes `is Int`
+            val d = n.toDouble()
+            if (d.isNaN() || d.isInfinite() || d != kotlin.math.floor(d) || d >= TWO_63 || d < -TWO_63) return d
+            if (d == 0.0 && 1.0 / d < 0) return d
+            val l = d.toLong()
+            return if (l >= Int.MIN_VALUE && l <= Int.MAX_VALUE) l.toInt() else l
+        }
+
+        /**
+         * A host exception escaping a [JsHostFunction]: JS-facing failures (engine errors, budget, a nested
+         * JS throw) as is, anything else wrapped as a JS `Error` (cause kept) that JS `catch` can see.
+         */
+        fun hostFailure(e: Exception): RuntimeException = when {
+            e is JsException || e is JsErrorException || e is FlowControlSignal -> e as RuntimeException
+            else -> JsErrorException.wrap(e)
+        }
+
+        fun readOnly(name: String): Nothing =
+            throw JsErrorException.typeError("Cannot modify property '$name' of a read-only host object")
+    }
+}
+
+/** A JS-side view of a host object: [raw] is what the host gets back. */
+internal interface HostView : ObjectLike {
+    val raw: Any
+
+    /** `[[Get]]` for property access: an own host `null` stays `null`, absence reads the prototype chain, else `undefined`. */
+    fun jsGet(name: String, ctx: CoreContext?): Any?
+
+    override fun putMember(name: String, value: Any?) = HostBridge.readOnly(name)
+
+    override fun putMember(name: String, value: Any?, ctx: CoreContext?, strict: Boolean) = HostBridge.readOnly(name)
+
+    override fun removeMember(name: String) = HostBridge.readOnly(name)
+
+    override fun removeMember(name: String, ctx: CoreContext?, strict: Boolean) = HostBridge.readOnly(name)
+
+    override val isExtensible: Boolean get() = false
+
+    override val isSealed: Boolean get() = true
+
+    override val isFrozen: Boolean get() = true
+}
+
+/** Live read-only JS object view of a host `Map` (only `String` keys are visible). */
+internal class HostMapView(private val bridge: HostBridge, map: Map<*, *>) : HostView {
+
+    @Suppress("UNCHECKED_CAST")
+    private val map: Map<Any?, Any?> = map as Map<Any?, Any?>
+
+    override val raw: Any get() = map
+
+    override val prototype: ObjectLike get() = JsObjectPrototype
+
+    private fun own(name: String): Any? = bridge.toJs(map[name], name)
+
+    override fun getMember(name: String): Any? = if (map.containsKey(name)) own(name) else null
+
+    override fun getMember(name: String, receiver: Any?, ctx: CoreContext?): Any? =
+        if (map.containsKey(name)) own(name) else JsObjectPrototype.getMember(name, receiver, ctx)
+
+    override fun jsGet(name: String, ctx: CoreContext?): Any? =
+        if (map.containsKey(name)) own(name) else JsObjectPrototype.getMember(name, this, ctx) ?: JsUndefined
+
+    override fun isOwnProperty(name: String): Boolean = map.containsKey(name)
+
+    override fun toMap(): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        for ((k, v) in map) if (k is String) out[k] = bridge.toJs(v, k)
+        return out
+    }
+
+    override fun toString(): String = "[object Object]"
+}
+
+/** Live read-only JS array view of a host `List`; its `List` face yields JS values (engine list paths). */
+internal class HostListView(private val bridge: HostBridge, private val list: List<*>) : AbstractList<Any?>(), HostView {
+
+    private val id = bridge.nextViewId()
+
+    override val raw: Any get() = list
+
+    override val prototype: ObjectLike get() = JsArrayPrototype
+
+    override val size: Int get() = list.size
+
+    override fun get(index: Int): Any? = bridge.toJs(list[index])
+
+    private fun index(name: String): Int {
+        val i = parseArrayIndex(name)
+        return if (i >= 0 && i < list.size) i.toInt() else -1
+    }
+
+    override fun getMember(name: String): Any? {
+        if (name == "length") return list.size
+        val i = index(name)
+        return if (i >= 0) get(i) else null
+    }
+
+    override fun getMember(name: String, receiver: Any?, ctx: CoreContext?): Any? {
+        if (name == "length") return list.size
+        val i = index(name)
+        return if (i >= 0) get(i) else JsArrayPrototype.getMember(name, receiver, ctx)
+    }
+
+    override fun jsGet(name: String, ctx: CoreContext?): Any? {
+        if (name == "length") return list.size
+        val i = index(name)
+        return if (i >= 0) get(i) else JsArrayPrototype.getMember(name, this, ctx) ?: JsUndefined
+    }
+
+    override fun isOwnProperty(name: String): Boolean = name == "length" || index(name) >= 0
+
+    override fun toMap(): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        for (i in list.indices) out[i.toString()] = get(i)
+        return out
+    }
+
+    // a graph node: identity only (never structural over a possibly cyclic host list)
+    override fun equals(other: Any?): Boolean = this === other
+
+    override fun hashCode(): Int = id
+
+    override fun toString(): String = "[object Array]"
+}
+
+/** A [JsHostFunction] as a JS function (`typeof` "function", not constructable). */
+internal class HostFunctionObject(private val bridge: HostBridge, val fn: JsHostFunction, name: String) : JsFunction() {
+
+    init {
+        this.name = name
+    }
+
+    override fun call(context: Context, args: Array<Any?>): Any? {
+        val hostArgs = ArrayList<Any?>(args.size)
+        for (a in args) hostArgs.add(bridge.toHost(a))
+        val result = try {
+            fn.call(hostArgs)
+        } catch (e: Exception) {
+            throw HostBridge.hostFailure(e)
+        }
+        return bridge.toJs(result)
+    }
+}
+
+/** Host handle of a JS function: calls run in [engine] under its budget. */
+internal class HostFunctionHandle(private val engine: Engine, val fn: JsCallable) : JsFunctionHandle {
+
+    override val name: String get() = (fn as? JsFunction)?.name ?: ""
+
+    override fun call(args: List<Any?>): Any? = engine.callFromHost(fn, args)
+
+    override fun toString(): String = "function $name"
+}
+
+/** Live read-only host `Map` view of a JS object: own enumerable string-keyed properties, values converted on read. */
+internal class JsObjectMapView(private val bridge: HostBridge, val target: ObjectLike) : AbstractMap<String, Any?>() {
+
+    private fun keyList(): List<String> = JsonStringifier.enumerableKeys(target)
+
+    private fun value(key: String): Any? = bridge.toHost(target.getMember(key))
+
+    override val entries: Set<Map.Entry<String, Any?>>
+        get() = object : AbstractSet<Map.Entry<String, Any?>>() {
+            override val size: Int get() = keyList().size
+
+            override fun iterator(): Iterator<Map.Entry<String, Any?>> {
+                val keys = keyList().iterator()
+                return object : Iterator<Map.Entry<String, Any?>> {
+                    override fun hasNext(): Boolean = keys.hasNext()
+
+                    override fun next(): Map.Entry<String, Any?> {
+                        val k = keys.next()
+                        return Entry(k, value(k))
+                    }
+                }
+            }
+        }
+
+    override val keys: Set<String> get() = LinkedHashSet(keyList())
+
+    override val size: Int get() = keyList().size
+
+    override fun containsKey(key: String): Boolean = keyList().contains(key)
+
+    override fun get(key: String): Any? = if (containsKey(key)) value(key) else null
+
+    /** JSON text (cycles as `"[Circular]"`), never a structural walk. */
+    override fun toString(): String = StringUtils.formatJson(target)
+
+    private class Entry(override val key: String, override val value: Any?) : Map.Entry<String, Any?> {
+        override fun equals(other: Any?): Boolean = other is Map.Entry<*, *> && other.key == key && other.value == value
+
+        override fun hashCode(): Int = key.hashCode() xor (value?.hashCode() ?: 0)
+
+        override fun toString(): String = "$key=..."
+    }
+}
+
+/** Live read-only host `List` view of a JS array (holes read `null`). */
+internal class JsArrayListView(private val bridge: HostBridge, val target: JsArray) : AbstractList<Any?>() {
+
+    override val size: Int get() = target.size
+
+    override fun get(index: Int): Any? {
+        if (index < 0 || index >= size) throw IndexOutOfBoundsException("index $index, size $size")
+        return bridge.toHost(target.getIndexedValue(index, target, null))
+    }
+
+    /** JSON text (cycles as `"[Circular]"`), never a structural walk. */
+    override fun toString(): String = StringUtils.formatJson(target)
+}

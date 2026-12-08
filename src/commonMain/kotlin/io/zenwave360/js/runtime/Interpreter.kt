@@ -630,7 +630,7 @@ internal object Interpreter {
      * True if [stmt] is a STATEMENT wrapping a named FN_EXPR (a function declaration). Memoized in
      * [Node.slot] (never a frame slot on a STATEMENT): -1 unknown, 1 yes, 0 no.
      */
-    private fun isFunctionDeclarationStatement(stmt: Node): Boolean {
+    fun isFunctionDeclarationStatement(stmt: Node): Boolean {
         if (stmt.type != NodeType.STATEMENT) return false
         val memo = stmt.slot
         if (memo >= 0) return memo == 1
