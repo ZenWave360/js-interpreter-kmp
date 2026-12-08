@@ -79,6 +79,12 @@ kotlin {
     explicitApi()
 
     sourceSets {
+        commonMain {
+            dependencies {
+                // D38: time zone offsets (Date local time); Clock for Date.now
+                implementation(libs.kotlinx.datetime)
+            }
+        }
         commonTest {
             kotlin.srcDir(generateTestPaths)
             dependencies {

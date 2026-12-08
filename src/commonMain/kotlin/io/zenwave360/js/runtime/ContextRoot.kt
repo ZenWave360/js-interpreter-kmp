@@ -84,6 +84,7 @@ internal class ContextRoot(override val engine: Engine) : Context {
             "Array" -> JsArrayConstructor()
             "String" -> JsStringConstructor()
             "Number" -> JsNumberConstructor(this)
+            "Date" -> JsDateConstructor()
             "Boolean" -> JsBooleanConstructor()
             "RegExp" -> JsRegexConstructor()
             else -> return null
@@ -148,7 +149,7 @@ internal class ContextRoot(override val engine: Engine) : Context {
 
         private val CONSTRUCTORS = setOf(
             "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError", "AggregateError",
-            "Object", "Function", "Symbol", "Array", "String", "Number", "Boolean", "RegExp",
+            "Object", "Function", "Symbol", "Array", "String", "Number", "Boolean", "RegExp", "Date",
         )
 
         /** Every name [initGlobal] can produce. */

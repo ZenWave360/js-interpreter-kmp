@@ -40,3 +40,4 @@ AST, tokens, slot tables, property slots, prototypes, builtin classes.
 - Errors: runtime errors, authored `throw`s (line + column), syntax errors and budget exhaustion (innermost running statement) carry `sourceName`/`line`/`column`. Inline `{{{{js}}}}` blocks: prefix the block with the newlines before it in the `.hbs` to get template line numbers.
 - Budget: fresh per outermost `eval` / `call` / `callHelper` (not per render); a runaway helper leaves the engine usable.
 - Conformance suite: `src/commonTest/kotlin/io/zenwave360/js/ScriptHelperContractTest.kt` (both consumers; regex helpers `@Ignore`d pending J.014).
+- Dates (J.015, OQ104): a JS `Date` result / property converts to a `Long` of epoch milliseconds (`null` for an Invalid Date); hosts do not pass dates in (pass numbers). Local time zone = platform default (kotlinx-datetime).

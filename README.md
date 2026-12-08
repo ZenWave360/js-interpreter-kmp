@@ -81,11 +81,13 @@ function isReactive(options) { return options.data.root.style === "reactive"; }
 
 ## Scope
 
-ES2023-ish subset: `var`/`let`/`const`, arrow functions, destructuring, spread/rest, template literals, closures, optional chaining, exceptions; builtins Object, Function, Array, String, Number, Boolean, Math, JSON, RegExp, Symbol, Error types, global functions (`parseInt`, URI functions, ...).
+ES2023-ish subset: `var`/`let`/`const`, arrow functions, destructuring, spread/rest, template literals, closures, optional chaining, exceptions; builtins Object, Function, Array, String, Number, Boolean, Math, JSON, RegExp, Date, Symbol, Error types, global functions (`parseInt`, URI functions, ...).
 
 RegExp is an own implementation (identical on JVM and JS): flags `g i m s u y`, named groups, backreferences, lookahead, sticky, `lastIndex`, `matchAll`, modifier groups. Not supported (`SyntaxError`): lookbehind, `\p{...}` property escapes, flags `d` and `v`; no `RegExp.prototype.compile` or legacy `RegExp.$1`.
 
-Not yet (planned, J.015-J.016): Date, Map, Set.
+Date: local time uses the platform's default zone; `toLocale*String` is locale independent (en-US shape); `Date.parse` accepts ISO and the `toString` / `toUTCString` shapes only. A JS Date reaches the host as epoch milliseconds (`Long`, `null` if invalid).
+
+Not yet (planned, J.016): Map, Set.
 
 Out of scope: async/await, Promise, generators, classes, BigInt, modules (`import`/`require`), Reflect, Proxy, WeakMap/WeakSet, typed arrays, any I/O, timers, Java interop.
 

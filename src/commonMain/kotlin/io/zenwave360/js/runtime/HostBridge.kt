@@ -99,6 +99,7 @@ internal class HostBridge(private val engine: Engine) {
         is Number -> numberToHost(value)
         is JsSymbol -> value.toString()
         is JsPrimitive -> toHost(value.jsValue)
+        is JsDate -> value.toHostValue() // OQ104: epoch ms (Long), null when invalid
         is HostView -> value.raw
         is HostFunctionObject -> value.fn
         is JsFunctionWrapper -> HostFunctionHandle(engine, value.delegate)

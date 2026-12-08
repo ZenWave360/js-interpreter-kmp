@@ -206,7 +206,7 @@ internal object Terms {
      * that must honor `valueOf`/`toString` use [toNumberCoerce]. `null` is 0, `undefined` NaN.
      */
     fun objectToNumber(o: Any?): Number {
-        // TODO(J.015): JsDate.jsValue is its time value (upstream `Date.getTime()`).
+        // a JsDate is a JsValue whose jsValue is its time value (NaN when invalid)
         val v = if (o is JsValue) o.jsValue else o
         return when (v) {
             is Number -> v
@@ -602,7 +602,7 @@ internal object Terms {
         is String -> JsString(o)
         is Number -> JsNumber(o)
         is Boolean -> JsBoolean(o)
-        // TODO(J.015): Date values (JsDate)
+        // no host Date type (D38 / OQ104): hosts pass epoch ms as a number
         else -> null
     }
 
@@ -834,7 +834,9 @@ internal object Terms {
         if (isPrimitive(value)) return value
         val ol = toObjectLike(value)
         if (ol == null || context == null) return value
-        val exotic = ol.getMember("@@toPrimitive")
+        // QUIRK Q528 (fixed): `@@toPrimitive` was read without running accessors (a throwing getter was ignored)
+        val exotic = ol.getMember("@@toPrimitive", ol, context)
+        if (context.isError()) return UNDEFINED
         if (exotic != null && exotic !== UNDEFINED) {
             if (exotic !is JsCallable) throw JsErrorException.typeError("Symbol.toPrimitive method is not callable")
             val callCtx = CoreContext(context, null, null)

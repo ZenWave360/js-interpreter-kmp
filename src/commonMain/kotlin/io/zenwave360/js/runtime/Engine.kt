@@ -9,6 +9,7 @@ import io.zenwave360.js.parser.NodeType
 import io.zenwave360.js.parser.ParserException
 import io.zenwave360.js.parser.Source
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.datetime.TimeZone
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -53,6 +54,12 @@ internal class Engine {
 
     /** Wall-clock budget per outermost eval in milliseconds; 0 = unlimited. */
     var timeoutMillis: Long = 0
+
+    /** Local time zone for `Date` (`null` = system default); injectable for deterministic tests (J.015). */
+    var dateZone: TimeZone? = null
+
+    /** Clock for `Date.now()` / `new Date()` in ms (`null` = system clock); injectable for tests (J.015). */
+    var dateNow: (() -> Double)? = null
 
     /** Host <-> JS conversion (J.017), created on first use. */
     val bridge: HostBridge get() = hostBridge ?: HostBridge(this).also { hostBridge = it }
@@ -258,6 +265,7 @@ internal class Engine {
         fun toJava(value: Any?): Any? = when (value) {
             JsUndefined -> null
             is JsPrimitive -> value.jsValue
+            is JsDate -> value.toHostValue()
             is JsFunctionWrapper -> value
             is JsFunction -> JsFunctionWrapper(value)
             else -> value

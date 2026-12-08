@@ -18,8 +18,7 @@ import kotlin.test.assertTrue
  * EngineTest host-`Map` rows (writes into host maps rewritten as JS objects: views are read-only), the
  * J.007-deferred BindingsTest unwrap / wrapper rows and EvalTest `numbers` / `bitwise` (host number
  * conversion). Dropped: ExternalBridgeTest Java reflection rows (D38), `testBimodalCallableNamespace`
- * (a host object both callable and a namespace needs Java interop), BindingsTest Date rows (J.015) and
- * `JsFunctionWrapper` source / member rows (the handle exposes no members).
+ * (a host object both callable and a namespace needs Java interop), `JsFunctionWrapper` source / member rows (the handle exposes no members).
  */
 class HostBridgeTest {
 
@@ -43,6 +42,18 @@ class HostBridgeTest {
         assertTrue((e.eval("NaN") as Double).isNaN())
         assertEquals(Double.POSITIVE_INFINITY, e.eval("Infinity"))
         assertEquals(1e300, e.eval("1e300"))
+    }
+
+    @Test
+    fun datesComeBackAsEpochMillis() {
+        // BindingsTest Date rows (J.015, OQ104): a JS Date is a `Long` of epoch ms, an Invalid Date `null`
+        val e = JsEngine()
+        e.eval("var d = new Date(86400000); function getDate() { return new Date(0); } function getObj() { return { date: new Date(0) }; }")
+        assertEquals(86400000L, e.get("d"))
+        assertEquals(0L, e.eval("getDate()"))
+        assertEquals(0L, (e.eval("getObj()") as Map<*, *>)["date"])
+        assertEquals(1000L, (e.eval("[new Date(1000)]") as List<*>)[0])
+        assertNull(e.eval("new Date(NaN)"))
     }
 
     @Test

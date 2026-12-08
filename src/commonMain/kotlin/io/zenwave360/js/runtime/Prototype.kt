@@ -189,6 +189,11 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
         builtins[key] = LazyRef { JsBuiltinMethod(functionName, length, delegate) }
     }
 
+    /** Installs [name] as the same function object as the already installed [existing] (`toGMTString` = `toUTCString`). */
+    protected fun installAlias(name: String, existing: String) {
+        builtins[name] = builtins[existing]
+    }
+
     /** Installs a built-in data member. For `constructor` back-references use [installConstructor]. */
     protected fun install(name: String, value: Any?) {
         builtins[name] = value
