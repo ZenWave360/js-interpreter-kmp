@@ -26,6 +26,9 @@ internal class Token internal constructor(
 
     private var cachedText: String? = null
 
+    /** Memoized literal value (`Terms.literalValue`, J.006); `null` until computed and for `null` literals. */
+    internal var cachedLiteral: Any? = null
+
     val source: Source get() = buffer.source
 
     /** Source text of the token, as written. */
