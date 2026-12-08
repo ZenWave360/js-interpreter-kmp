@@ -1,0 +1,35 @@
+# Host contract (what consumers need from the public API)
+
+Source of truth for J.017 (host bridge + public API) and J.019 (script-helper conformance). Shapes below are requirements, not final names.
+
+## Consumers
+1. **ZenWave SDK** (Java 17, handlebars.java 4.3). A `.hbs` may contain a raw block with JS functions usable in that same file only:
+   ```handlebars
+   {{{{js}}}}
+   function _cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+   function testDoubleName(name, options) { return _cap(name) + (options.hash.suffix || "Service") + "TestDouble"; }
+   function isReactive(options) { return options.data.root.style === "reactive"; }
+   {{{{/js}}}}
+   public class {{testDoubleName serviceName suffix="Consumer"}} { {{#if (isReactive)}}...{{/if}} }
+   ```
+   The SDK extracts the block before compiling, evaluates it in a fresh engine, registers each function as a handlebars.java `Helper` for the compile of that file only (local function wins over a built-in of the same name). The adapter lives in zenwave-sdk, not here.
+2. **asyncapi-tools-kmp** (`handlebars-kmp`, Kotlin, JVM + JS): `helpers/*.js` per template set, one engine per set; name clash with a built-in = load error.
+
+## Shared script-helper semantics (both consumers)
+- Every top-level `function` declaration whose name does not start with `_` is a helper; `_name` functions are private (callable from other functions).
+- Call: `name(...params, options)`. `options.hash` = hash args; `options.data.root` = root template context; `options.name` = helper name. Values are **live read-only views** of host `Map`/`List`/primitives (no copy; cyclic graphs OK).
+- Return: string as is (the host decides escaping: `{{ }}` escaped, `{{{ }}}` raw); boolean/number returned as JS values so `{{#if (fn)}}` works; other values → JS `String()`; `undefined`/`null` → host null/empty.
+- v1: inline helpers only (no `options.fn`/`options.inverse`).
+
+## Required API (Java-friendly, D9)
+- `JsEngine()` (+ options: step budget, time budget, optional `log(String)` sink for `console.log`).
+- `eval(source: String, sourceName: String): Any?` — script mode; errors carry `sourceName`, line, column.
+- `functionNames(): List<String>` (or equivalent) — top-level function declarations, declaration order, after eval.
+- `call(name: String, vararg args: Any?): Any?` and `JsFunction`-like handle with `call(args: List<Any?>)`.
+- Host → JS conversion: `null`→`null`, `String`/`Boolean`/`Number` (Int, Long, Double, BigDecimal → number), `Map<String, *>` → object view, `List<*>` → array view, Kotlin `fun interface JsHostFunction { fun call(args: List<Any?>): Any? }` → callable. Views are read-only: writes throw `TypeError` (or are ignored in sloppy mode; pick one and document it).
+- JS → host conversion of results: `undefined`→`null`, number → `Double` (or `Int`/`Long` when integral? decide in J.017; document), string → `String`, boolean, JS array → `List` view or copy, JS object → `Map` view or copy, function → handle.
+- One exception type `JsException` (unchecked) with `sourceName`, `line`, `column`, `jsErrorName` (`TypeError`, `SyntaxError`, ...), message; budget exhaustion = subclass `JsBudgetExceededException`.
+- Thread-safety: an engine is single-threaded; separate engines may run in parallel on the JVM (no global mutable state).
+
+## Not needed by hosts (keep internal)
+AST, tokens, slot tables, property slots, prototypes, builtin classes.

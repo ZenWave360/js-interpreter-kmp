@@ -1,5 +1,5 @@
 # Pinned test262 subset for js-interpreter-kmp (J.001, OQ21). Done for J.018 = every selected test PASS on JVM + JS.
-# test262 @ d5e73fc8 (same SHA as karate-v2 karate-js-test262), fetched by porting/tools/fetch-upstream.sh.
+# test262 @ d5e73fc8 (same SHA as karate-v2 karate-js-test262), fetched by tools/fetch-upstream.sh.
 #
 # Format: one rule per line, `<kind> <value> | <reason>`; `#` starts a comment.
 #   dir <path>             include every *.js below <path> (recursive; *_FIXTURE.js never)

@@ -1,0 +1,19 @@
+# Orchestration log
+
+Running notes for the owner (unattended mode: advance through the manifest, interrupt only for serious blockers). Newest last.
+
+## Workflow notes (inherited)
+- Built-in agent `isolation: worktree` fails on this machine (`c:` vs `C:` drive-case check) → manual worktrees `../js-interpreter-kmp-wt/<name>` if parallel agents are used.
+- Never junction/symlink `.upstream` into a worktree (`git worktree remove --force` followed one and wiped it). Use `UPSTREAM_DIR=<main checkout>/.upstream`.
+- Never `git commit -a` during an unresolved merge.
+- Parallel Gradle runs on one machine cause transient test failures: one Gradle build at a time.
+
+## History (asyncapi-tools-kmp, before the move)
+- J.001 done: karate @ v2.1.4 (karate-js), test262 @ d5e73fc; subset 21.5k files (18.7k run); async/generators/Promise/BigInt out (JVM virtual threads / BigInteger upstream). Manifest J.003–J.006 upstream file names stale (lexer no longer JFlex). Upstream harness run (Maven) was denied by permissions — owner may allow it so J.008 starts from upstream's pass list.
+- J.002 done: JsLexer (69 tests), Q200–Q203. Phase J re-split into J.002–J.018 (karate-js v2.1.4 file names); test262 green = J.018.
+- J.004 done: JsParser, Q206–Q218; test262 parse-only 13826/14497 (671 fail: 297 out-of-scope untagged → J.018 skips, 334 regexp → J.014, ~40 open). Flaky :asyncapi-modelina:jvmTest seen once (not reproduced).
+- J.005 done: value/object model, Q219–Q225; SlotTable moved to J.007; Engine.current plain var (J.009 must make concurrent-safe on JVM).
+- J.006 done: Terms + PropertyAccess, Q226–Q239; jsDoubleToString expect/actual (JVM copy of Modelina jscompat). Parallel Gradle runs caused transient :asyncapi-parser:jvmTest EOF failures. From 2026-12-08: mechanical tasks via Grok (owner, until 12-14).
+
+## Log
+- 2026-12-08: repo created from asyncapi-tools-kmp `1ee3b12` (subtree split, J.001–J.006), package `io.zenwave360.js`, ZenWave KMP build/CI.

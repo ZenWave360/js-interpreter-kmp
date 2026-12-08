@@ -1,0 +1,57 @@
+*target*
+*node_modules*
+*.jar
+*.war
+*.ear
+*.class
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+
+
+# eclipse specific git ignore
+*.pydevproject
+.project
+.metadata
+bin/**
+tmp/**
+tmp/**/*
+*.tmp
+*.bak
+*.swp
+*~.nib
+local.properties
+.classpath
+.settings/
+.loadpath
+.factorypath
+
+# External tool builders
+.externalToolBuilders/
+
+# Locally stored "Eclipse launch configurations"
+*.launch
+
+# STS (Spring Tool Suite)
+.springBeans
+
+#Clover
+.clover/
+
+# IntelliJ
+.idea
+*.iml
+
+# yarn specific
+**/src/main/frontend/dist/**
+
+specs
+.*
+!.github/
+!.github/**
+build/
+
+# Local Serena HTTP client wiring (localhost ports; do not commit)
+.codex/
+.grok/config.toml
+
+!.gitignore
