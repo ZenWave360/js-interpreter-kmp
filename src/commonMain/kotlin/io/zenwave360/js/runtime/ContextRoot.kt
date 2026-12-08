@@ -105,6 +105,8 @@ internal class ContextRoot(override val engine: Engine) : Context {
         "encodeURI" -> uriFunction("encodeURI", UriCodec::encodeUri)
         "decodeURI" -> uriFunction("decodeURI", UriCodec::decodeUri)
         "eval" -> JsBuiltinMethod("eval", 1) { _, args -> indirectEval(args) }
+        "Math" -> JsMath()
+        "JSON" -> JsJson()
         in CONSTRUCTORS -> builtinConstructor(key)
         else -> null
     }
@@ -151,7 +153,7 @@ internal class ContextRoot(override val engine: Engine) : Context {
         /** Every name [initGlobal] can produce. */
         private val GLOBAL_NAMES: Set<String> = VALUE_PROPERTIES + CONSTRUCTORS + setOf(
             "globalThis", "parseInt", "parseFloat", "isNaN", "isFinite",
-            "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI", "eval",
+            "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI", "eval", "Math", "JSON",
         )
 
         /**

@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
  * Upstream: karate-js/src/test/java/io/karatelabs/js/EvalTest.java (mechanically ported per method).
  * `tryCatch` runs its script-level `return` row inside a function (QUIRK Q207).
  * Deferred (need built-ins of J.013-J.016 or the J.017 bridge): `dateToPrimitive`, `taggedTemplate`,
- * `arrayLiteralSpread`, `optionalChainYieldsUndefinedNotNull` (JSON row), `symbolWellKnownKeys`,
+ * `arrayLiteralSpread`, `optionalChainYieldsUndefinedNotNull` (JSON row in JsonMathRowsTest), `symbolWellKnownKeys`,
  * `symbolToPrimitiveDispatch`. Enabled by J.012 in EvalBuiltinsTest: `boxedPrimitives`, `typeofCallable`,
  * `newExpressionChaining`, `forOfLoop`, `trailingDotNumbers`, `labelledBreak`.
  * Deferred to J.017 (host number conversion: integral doubles as Long): `numbers`, `bitwise`.

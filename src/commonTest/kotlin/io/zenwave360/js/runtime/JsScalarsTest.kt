@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 /**
  * Upstream: karate-js/src/test/java/io/karatelabs/js/JsScalarsTest.java. Changed expectation (Q513):
  * `toFixed(1.005, 2)` is `"1.00"` (the exact binary value is below 1.005). `theInstalledMethodsDelegate`
- * is split: `Math.round` is J.013.
+ * is split: the `Math.round` row is in JsonMathRowsTest (J.013).
  */
 internal class JsScalarsTest {
 

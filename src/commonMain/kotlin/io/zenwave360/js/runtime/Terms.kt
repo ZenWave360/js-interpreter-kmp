@@ -574,7 +574,7 @@ internal object Terms {
         numericOp(l, r, context) { a, b -> narrow(a.toDouble() % b.toDouble()) }
 
     fun exp(l: Any?, r: Any?, context: CoreContext?): Any? =
-        numericOp(l, r, context) { a, b -> narrow(a.toDouble().pow(b.toDouble())) }
+        numericOp(l, r, context) { a, b -> narrow(JsMath.pow(a.toDouble(), b.toDouble())) }
 
     /**
      * Binary `+`: ToPrimitive both operands (default hint), then string concatenation if either is a
@@ -854,7 +854,9 @@ internal object Terms {
     fun ordinaryToPrimitive(ol: ObjectLike, hint: String?, context: CoreContext): Any? {
         val order = if (hint == "string") arrayOf("toString", "valueOf") else arrayOf("valueOf", "toString")
         for (methodName in order) {
-            val fn = ol.getMember(methodName)
+            // JS-semantic read: an accessor (`get valueOf() {...}`) runs; a throw there is pending on the context
+            val fn = ol.getMember(methodName, ol, context)
+            if (context.isError()) return UNDEFINED
             if (fn !is JsCallable) continue
             val callCtx = CoreContext(context, null, null)
             callCtx.thisObject = ol

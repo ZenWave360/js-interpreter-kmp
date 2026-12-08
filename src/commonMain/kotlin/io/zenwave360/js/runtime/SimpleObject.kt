@@ -40,7 +40,6 @@ internal fun interface SimpleObject : ObjectLike {
     companion object {
         const val TO_STRING: String = "toString"
 
-        // TODO(J.013): StringUtils.formatJson is a stub until then.
         fun toString(map: Map<String, Any?>): String = StringUtils.formatJson(map)
 
         fun toMap(keys: Collection<String>, so: SimpleObject): Map<String, Any?> {

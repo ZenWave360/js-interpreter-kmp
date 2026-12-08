@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
  * karate-js/src/test/java/io/karatelabs/js/JsFunctionTest.java (`testFunctionPrototypeToString`,
  * `testFunctionToStringReflection`, `testCallAndApply`, `testBindThisAndArgs`, `testBoundFunctionLength`,
  * `testFunctionGlobal*`) plus new rows for the fixed quirks (Q249). Still deferred: `testBuiltinMethodLengthAndName` (Date, J.015),
- * `testNewOnNonConstructorThrows` built-in rows (`Date.now`, `Math.abs`: J.013/J.015).
+ * `testNewOnNonConstructorThrows` built-in rows (`Date.now`: J.015; `Math.abs` row in JsonMathRowsTest).
  */
 internal class JsFunctionPrototypeTest : EvalSupport() {
 

@@ -9,11 +9,11 @@ import kotlin.test.assertTrue
 
 /**
  * Upstream: karate-js/src/test/java/io/karatelabs/js/JsFunctionTest.java. Deferred (need built-ins):
- * `Array.prototype.map/reduce/join/filter`, `JSON.stringify` (J.011/J.013) in the rest, callback and
+ * `Array.prototype.map/reduce/join/filter`, `JSON.stringify` (rest row: JsonMathRowsTest, J.013) in the rest, callback and
  * escaped-quotes cases; `Function.prototype.toString/call/apply/bind`, `fn.constructor`, `Function`
  * constructor (J.010: `testFunctionPrototypeToString`, `testCallAndApply` beyond the plain call,
- * `testBindThisAndArgs`, `testBoundFunctionLength`, `testFunctionGlobal*`); `Date`/`Math` (J.012/J.015:
- * `testBuiltinMethodLengthAndName`, the built-in half of `testNewOnNonConstructorThrows`). Dropped:
+ * `testBindThisAndArgs`, `testBoundFunctionLength`, `testFunctionGlobal*`); `Date` (J.015:
+ * `testBuiltinMethodLengthAndName`, the `Date.now` half of `testNewOnNonConstructorThrows`; `Math` row in JsonMathRowsTest). Dropped:
  * `Reflect` (D38: `testReflectConstructAndApply`, `testHolesInArgumentsListAreUndefined`). Function
  * source is read through the host-side `toString` (the JS-side `toString` is J.010).
  */

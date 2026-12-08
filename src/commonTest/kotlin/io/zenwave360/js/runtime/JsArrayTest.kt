@@ -9,7 +9,7 @@ import kotlin.test.assertNull
  * Upstream: karate-js/src/test/java/io/karatelabs/js/JsArrayTest.java.
  * Dropped: `testDev` (empty), `testJavaNativeArrayMethods` / `testUint8ArrayLength` (Java arrays,
  * binary, J.017/D38), the `group()` rows (non-standard, not ported), rows needing `JSON` /
- * `Math` (J.013: JSON rows of `testArrayKeyEnumerationUnaffectedByToMapView`, `Math.pow` rows).
+ * `Math` (ported in JsonMathRowsTest by J.013).
  * Changed expectations (fixed upstream bugs): huge indices are array indices (Q507), `with` out of
  * range throws RangeError (Q509), `keys` / `entries` return iterators (Q509).
  */

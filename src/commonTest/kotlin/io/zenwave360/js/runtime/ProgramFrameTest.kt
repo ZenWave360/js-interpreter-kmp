@@ -37,8 +37,7 @@ internal fun evalBoth(src: String): Any? {
  * flag parity on results and host-visible bindings.
  *
  * Upstream: karate-js/src/test/java/io/karatelabs/js/ProgramFrameTest.java. `fns.push(...)` written as an
- * index write on an object. Deferred: `s.split(',')` row of `benchmarkRowShapesComputeCorrectly` (J.013),
- * `indirectEvalConfinedNameVisibility` and `evalWithIsolationUnchanged` ported in J.009.
+ * index write on an object. `indirectEvalConfinedNameVisibility` and `evalWithIsolationUnchanged` ported in J.009.
  * Dropped: `asyncCallbackCapturesForceStoreAndSurviveTheLoop` (setTimeout, D38),
  * `sharedAstConcurrentFirstAnalysis` (JVM threads), `bindEventSequencesIdentical` (bind events, D38).
  */
@@ -87,6 +86,7 @@ internal class ProgramFrameTest {
     @Test
     fun benchmarkRowShapesComputeCorrectly() {
         assertTrue(evalBoth("let result = 0; for (let i = 0; i < 100; i++) { result += i * 2 + i / 2 - i % 7; result = result * 1.01; } result;") is Number)
+        assertEquals(51, evalBoth("let s = ''; for (let i = 0; i < 50; i++) { s += 'item' + i + ','; } s.split(',').length;"))
         assertEquals(10, evalBoth("let t = 0; for (let i = 0; i < 5; i++) { t += i; } t;"))
         assertEquals(3, evalBoth("for (let i = 0; i < 99; i++) { if (i >= 3) break; } 3;"))
     }

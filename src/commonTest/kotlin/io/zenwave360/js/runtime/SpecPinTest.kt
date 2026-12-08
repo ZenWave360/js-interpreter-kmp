@@ -16,18 +16,16 @@ import kotlin.test.assertTrue
  * Upstream: karate-js/src/test/java/io/karatelabs/js/SpecPinTest.java (mechanically ported per method;
  * loops over Java arrays hand-ported). `functionDeclAsIfBody_isStrictOnlyParseError` runs its strict
  * script-level `return` row inside a function (QUIRK Q207).
- * Deferred (need built-ins of J.013-J.016): `mathPI_attributes_allFalse`,
- * `jsonStringify_arrayHoleReadsThroughGet`, `setIntersection_orderFollowsSmallerOperand`,
+ * Deferred (need built-ins of J.014-J.016): `setIntersection_orderFollowsSmallerOperand`,
  * `matchAll_honorsStickyAndClonesLastIndex`, `mapGetOrInsert_returnsExistingValueWithoutOverwrite`,
  * `getPrototypeOf_setPrototype_returnsObjectPrototype`,
- * `jsonStringify_readsThroughGetAndReturnsUndefinedForUnrepresentableRoot`,
- * `setDifferenceAndSymDiff_basics`, `protoLiteral_nonObjectValueIgnoredButStillEvaluated`,
- * `mapGetOrInsertComputed_voidReturnSurfacesAsUndefined`, `setUnion_combinesSetsPreservingOrder`,
- * `mathConstantIdentity_stableForSameEngine`, `objectSpread_sourceShapes`,
- * `mapGetOrInsertComputed_callbackSkippedWhenKeyPresent`, `protoLiteral_setsPrototype`,
+ * `setDifferenceAndSymDiff_basics`, `mapGetOrInsertComputed_voidReturnSurfacesAsUndefined`,
+ * `setUnion_combinesSetsPreservingOrder`, `mapGetOrInsertComputed_callbackSkippedWhenKeyPresent`,
  * `mapGroupBy_normalizesNegativeZero`, `setSubsetSupersetDisjoint_basics`,
- * `functionLength_attributes_configurableOnly`, `perEngine_intrinsicsAlwaysAvailable`,
- * `split_unicodeFlagAdvancesOverSurrogatePairs`, `protoLiteral_onlyThePlainColonFormTriggers`.
+ * `split_unicodeFlagAdvancesOverSurrogatePairs`. Enabled by J.013 in JsonMathRowsTest:
+ * `mathPI_attributes_allFalse`, `jsonStringify_*`, `mathConstantIdentity_stableForSameEngine`,
+ * `objectSpread_sourceShapes`, `protoLiteral_*`, `functionLength_attributes_configurableOnly`,
+ * `perEngine_intrinsicsAlwaysAvailable`.
  * Enabled by J.012 in SpecPinBuiltinsTest: `toBoolean_*`, `prototypeMethod_identityStable`,
  * `looseEquality_coercesObjectsToPrimitives`, `relational_*`, `objectToNumber_NaN_notNull`,
  * `perEngine_userExtensionsDoNotLeak`, `perEngine_freezeDoesNotLeak`,
