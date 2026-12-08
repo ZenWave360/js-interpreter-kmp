@@ -10,7 +10,7 @@ import io.zenwave360.js.parser.ParserException
  * lazily realizes a built-in global (cached as a hidden entry, so host views do not list it).
  *
  * Sandbox (D38): no `console`, timers, `performance`, `structuredClone`, `Java`, binary/text codecs.
- * Built-ins of later tasks register here (Object/Function J.010, Array J.011, String/Number/Boolean
+ * Built-ins of later tasks register here (Object/Function/Symbol J.010, Array J.011, String/Number/Boolean
  * J.012, Math/JSON J.013, RegExp J.014, Date J.015, Map/Set J.016).
  *
  * Upstream: karate-js/src/main/java/io/karatelabs/js/ContextRoot.java. Dropped: console sink,
@@ -78,6 +78,9 @@ internal class ContextRoot(override val engine: Engine) : Context {
             "URIError" -> JsErrorConstructor(JsErrorPrototype.URI_ERROR, 1)
             "EvalError" -> JsErrorConstructor(JsErrorPrototype.EVAL_ERROR, 1)
             "AggregateError" -> JsErrorConstructor(JsErrorPrototype.AGGREGATE_ERROR, 2)
+            "Object" -> JsObjectConstructor()
+            "Function" -> JsFunctionConstructor()
+            "Symbol" -> JsSymbolConstructor()
             else -> return null
         }
         map[name] = c
@@ -138,6 +141,7 @@ internal class ContextRoot(override val engine: Engine) : Context {
 
         private val CONSTRUCTORS = setOf(
             "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError", "AggregateError",
+            "Object", "Function", "Symbol",
         )
 
         /** Every name [initGlobal] can produce. */

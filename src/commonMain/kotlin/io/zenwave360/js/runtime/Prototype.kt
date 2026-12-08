@@ -225,6 +225,18 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
         return builtins.containsKey(name)
     }
 
+    /**
+     * Own string keys in OrdinaryOwnPropertyKeys order: install-time built-ins (minus deleted ones)
+     * plus user-added props (`Object.getOwnPropertyNames` seam; [toMap] only lists user props).
+     */
+    fun ownKeys(): List<String> {
+        val user = userProps()
+        val keys = ArrayList<String>(builtins.size + (user?.size ?: 0))
+        for (k in builtins.keys) if (user?.get(k)?.tombstoned != true) keys.add(k)
+        if (user != null) for (s in user.values) if (!s.tombstoned && !builtins.containsKey(s.name)) keys.add(s.name)
+        return orderedOwnKeys(keys)
+    }
+
     /** Lazily resolved built-in; caches its own resolution so [builtins] never mutates. */
     private class LazyRef(supplier: () -> Any?) {
         private val value by lazy(supplier)

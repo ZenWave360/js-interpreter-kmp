@@ -434,6 +434,22 @@ internal open class JsObject(
         return orderedOwnKeys(keys)
     }
 
+    /**
+     * [ownKeys] plus the subclass intrinsics (`length`, `name`, `prototype`, ...) that are not stored
+     * (`Object.getOwnPropertyNames` seam); intrinsics first.
+     */
+    fun allOwnKeys(): List<String> {
+        val stored = ownKeys()
+        var out: ArrayList<String>? = null
+        for (n in ownIntrinsicNames()) {
+            if (props?.containsKey(n) == true || !hasOwnIntrinsic(n)) continue
+            (out ?: ArrayList<String>().also { out = it }).add(n)
+        }
+        val o = out ?: return stored
+        o.addAll(stored)
+        return o
+    }
+
     /** Own keys, spec order: string keys then symbols. Elements are `String` or [JsSymbol]. */
     fun ownPropertyKeys(): List<Any> {
         val out = ArrayList<Any>(ownKeys())

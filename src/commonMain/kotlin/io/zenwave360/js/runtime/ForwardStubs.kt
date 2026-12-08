@@ -4,21 +4,6 @@ package io.zenwave360.js.runtime
 // minimal surface the object model uses; the owning task replaces it in place.
 
 /**
- * TODO(J.010): replace with the real `Symbol` value. Compared by identity (no `equals`).
- */
-internal class JsSymbol(val description: String?) {
-    override fun toString(): String = "Symbol(${description ?: ""})"
-
-    companion object {
-        /**
-         * TODO(J.010): the minted symbol [key] denotes, `null` when [key] is not a symbol or a
-         * well-known one (string-keyed `@@name` stand-ins). The stub has no well-known symbols.
-         */
-        fun keyedBy(key: Any?): JsSymbol? = key as? JsSymbol
-    }
-}
-
-/**
  * TODO(J.011): replace with the real `JsArray` (holes, dense/sparse storage, descriptors, `length`
  * semantics, `List` implementation). Stub = list-backed view with the surface [PropertyAccess] needs.
  */
@@ -97,12 +82,6 @@ internal class JsBoolean(val value: Boolean) : JsObject(), JsPrimitive {
 
     override fun toString(): String = value.toString()
 }
-
-/** TODO(J.010): `Object.prototype` with its built-in methods. */
-internal object JsObjectPrototype : Prototype(null)
-
-/** TODO(J.010): `Function.prototype` (`call`, `apply`, `bind`, `toString`, ...). */
-internal object JsFunctionPrototype : Prototype(JsObjectPrototype)
 
 /** True when [t] is the platform's stack-overflow error (JVM `StackOverflowError`, JS `RangeError`). */
 internal expect fun isStackOverflow(t: Throwable): Boolean

@@ -390,9 +390,9 @@ class TermsTest {
     @Test
     fun `host map and list operands are objects (Q235)`() {
         val ctx = CoreContext()
-        // before J.010 `Object.prototype.toString` is not installed, so only the object-ness shows
-        assertFailsWith<JsErrorException> { Terms.add(mutableMapOf<String, Any?>("a" to 1), "", ctx) }
-        assertFailsWith<JsErrorException> { Terms.mul(mutableListOf<Any?>(), 2, ctx) }
+        // Object.prototype.toString (J.010) makes a host map / list a plain "[object Object]" operand
+        assertEquals("[object Object]", Terms.add(mutableMapOf<String, Any?>("a" to 1), "", ctx))
+        assertFailsWith<JsErrorException> { Terms.mul(mutableListOf<Any?>(), 2, ctx) } // JsArray stub has no prototype until J.011
         assertEquals("[object Object]", Terms.toStringCoerce(mutableMapOf<String, Any?>("a" to 1), null))
         assertEquals("[object Object]", Terms.toStringCoerce(mutableListOf<Any?>(1), null))
         val cyclic = HashMap<String, Any?>()
@@ -467,7 +467,8 @@ class TermsTest {
         assertEquals("s", Terms.toPrimitive(o, "string", ctx))
         // object results fall through to the other method; both objects: TypeError
         assertEquals("s", Terms.toPrimitive(objWith(valueOf = { JsObject() }, toString = { "s" }), "number", ctx))
-        assertFailsWith<JsErrorException> { Terms.toPrimitive(JsObject(), "number", ctx) }
+        assertFailsWith<JsErrorException> { Terms.toPrimitive(objWith(valueOf = { JsObject() }, toString = { JsObject() }), "number", ctx) }
+        assertEquals("[object Object]", Terms.toPrimitive(JsObject(), "number", ctx)) // Object.prototype (J.010)
     }
 
     @Test
