@@ -83,6 +83,15 @@ internal abstract class BaseParser protected constructor(
         )
     }
 
+    /** Like [error] for a token other than the current one (no hints, no parser state). */
+    protected fun errorAt(token: Token, message: String) {
+        if (errorRecoveryEnabled) {
+            _errors += SyntaxError(token, message)
+            return
+        }
+        throw ParserException(message + "\n" + token.positionDisplay + " " + token)
+    }
+
     protected fun error(vararg expected: NodeType) {
         if (errorRecoveryEnabled) {
             _errors += SyntaxError(peekToken(), "expected: ${expected.toList()}", expected[0])
