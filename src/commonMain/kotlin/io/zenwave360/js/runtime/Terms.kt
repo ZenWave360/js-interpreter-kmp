@@ -765,8 +765,6 @@ internal object Terms {
     fun isSymbol(value: Any?): Boolean = value is JsSymbol
 
     fun instanceOf(lhs: Any?, rhs: Any?): Boolean {
-        // TODO(J.011): upstream's JsArray doubles as the Array constructor; revisit with the real JsArray.
-        if (rhs is JsArray && lhs is JsArray) return true
         // built-ins that are callable but not JsFunction (registered globals that double as instances)
         if (rhs is JsCallable && rhs !is JsFunction) {
             if (lhs != null && lhs::class == rhs::class) return true

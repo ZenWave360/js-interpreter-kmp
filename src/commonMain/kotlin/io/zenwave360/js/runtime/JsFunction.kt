@@ -117,6 +117,13 @@ internal class JsBuiltinMethod(
     override fun call(context: Context, args: Array<Any?>): Any? = delegate.call(context, args)
 
     override fun isConstructable(): Boolean = constructable
+
+    /** QUIRK Q511 (fixed): every function had an own `prototype`; a non-constructor built-in has none (§10.3). */
+    override fun resolveOwnIntrinsic(name: String): Any? =
+        if (name == "prototype" && !constructable) null else super.resolveOwnIntrinsic(name)
+
+    override fun ownIntrinsicNames(): Iterable<String> =
+        if (constructable) super.ownIntrinsicNames() else super.ownIntrinsicNames().filter { it != "prototype" }
 }
 
 /**

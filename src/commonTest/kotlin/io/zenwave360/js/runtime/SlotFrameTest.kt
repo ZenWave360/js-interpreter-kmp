@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
  * tables are built from parsed function nodes instead of via `Engine.eval` + reflection) and the
  * behavior parity part ([evalBoth]: flag on == flag off). Q240/Q241 fixed: `nameInferenceOnSlotWrites`
  * expects `""` for an argument (no syntactic name), `dynamicVarSemanticsPreserved` sees hoisted vars.
- * Deferred: `mixedWorkloadShape` (`Array.prototype.push`, J.011). `bindEventSequencesIdentical` dropped
+ * `bindEventSequencesIdentical` dropped
  * (bind events are debugger hooks, D38). [LexicalScope] computation is tested beyond upstream.
  */
 internal class SlotFrameTest {
@@ -200,6 +200,35 @@ internal class SlotFrameTest {
     fun shadowingParity() {
         assertEquals(1, evalBoth("function f() { var x = 1; { let x = 2; } return x; } f()"))
         assertEquals(21, evalBoth("function f() { var x = 1; var r; { let x = 2; r = x; } return r * 10 + x; } f()"))
+    }
+
+    @Test
+    fun mixedWorkloadShape() {
+        // the published Mixed row's processData, verbatim shape
+        val r = evalBoth(
+            """
+            function processData(items) {
+                let result = { sum: 0, count: 0, values: [] };
+                for (let i = 0; i < items.length; i++) {
+                    let item = items[i];
+                    if (item.active) {
+                        result.sum += item.value;
+                        result.count++;
+                        result.values.push(item.value * 2);
+                    }
+                }
+                result.average = result.count > 0 ? result.sum / result.count : 0;
+                return result;
+            }
+            let data = [];
+            for (let i = 0; i < 20; i++) {
+                data.push({ id: i, value: i * 10, active: i % 3 !== 0 });
+            }
+            let output = processData(data);
+            output.sum + output.average;
+            """.trimIndent(),
+        )
+        assertTrue(r is Number)
     }
 
     @Test

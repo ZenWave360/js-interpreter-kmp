@@ -87,7 +87,7 @@ class PropertyAccessTest {
 
     @Test
     fun `host lists and strings expose intrinsics through their object view`() {
-        // `length` of a host list is a J.011 built-in; the stub JsArray exposes it
+        // `length` of a host list is an own intrinsic of the JsArray view
         assertEquals(2, get(JsArray(mutableListOf(1, 2)), "length"))
         assertEquals(1, get(JsArray(mutableListOf(1, 2)), "0"))
         assertSame(Terms.UNDEFINED, get(JsArray(mutableListOf(1, 2)), "5"))

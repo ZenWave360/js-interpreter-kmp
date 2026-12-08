@@ -81,6 +81,7 @@ internal class ContextRoot(override val engine: Engine) : Context {
             "Object" -> JsObjectConstructor()
             "Function" -> JsFunctionConstructor()
             "Symbol" -> JsSymbolConstructor()
+            "Array" -> JsArrayConstructor()
             else -> return null
         }
         map[name] = c
@@ -141,7 +142,7 @@ internal class ContextRoot(override val engine: Engine) : Context {
 
         private val CONSTRUCTORS = setOf(
             "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError", "AggregateError",
-            "Object", "Function", "Symbol",
+            "Object", "Function", "Symbol", "Array",
         )
 
         /** Every name [initGlobal] can produce. */

@@ -565,7 +565,6 @@ internal object Interpreter {
         }
         cooked.list.add(cookedSeg)
         raw.list.add(rawSeg)
-        // TODO(J.011): `raw` lands on the real JsArray (the stub drops named properties)
         cooked.putMember("raw", raw)
         val o = PropertyAccess.getCallable(callableNode, context)
         val receiver = context.callReceiver

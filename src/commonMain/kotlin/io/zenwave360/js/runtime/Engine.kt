@@ -40,6 +40,9 @@ internal class Engine {
     /** True iff user code put a canonical numeric key on a built-in prototype in this engine. */
     var numericPropPolluted: Boolean = false
 
+    /** Arrays being joined (identity), so a cyclic `join` / `toString` yields `""` for the cycle. */
+    val joinStack = ArrayList<Any>()
+
     private var protoUserProps: LinkedHashMap<Prototype, LinkedHashMap<String, PropertySlot>>? = null
 
     /** Parse a leading anonymous `function(){}` as an expression (see [JsParser.leadingFunctionExpression]). */

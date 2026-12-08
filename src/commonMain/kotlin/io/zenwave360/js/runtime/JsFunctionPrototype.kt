@@ -46,7 +46,7 @@ internal object JsFunctionPrototype : Prototype(JsObjectPrototype) {
     /** §7.3.19 CreateListFromArrayLike; `null`/`undefined` give no arguments, non-objects throw. `null` result: a getter threw. */
     private fun argList(v: Any?, cc: CoreContext?): Array<Any?>? {
         if (v == null || v === JsUndefined) return arrayOf()
-        if (v is JsArray) return Array(v.list.size) { JsArray.unwrapHole(v.list[it]) }
+        if (v is JsArray && !v.isSparse) return Array(v.list.size) { JsArray.unwrapHole(v.list[it]) }
         if (v is List<*>) return v.toTypedArray()
         val ol = v as? ObjectLike ?: throw JsErrorException.typeError("CreateListFromArrayLike called on non-object")
         val len = Terms.toNumberCoerce(ol.getMember("length", ol, cc), cc).toDouble()
@@ -74,7 +74,7 @@ internal object JsFunctionPrototype : Prototype(JsObjectPrototype) {
      * null/undefined -> globalThis substitution is for sloppy user functions only; built-ins and strict
      * functions see the raw `thisArg`) and external callees get marshalled arguments.
      */
-    private fun invoke(target: JsCallable, context: Context, thisArg: Any?, args: Array<Any?>): Any? {
+    internal fun invoke(target: JsCallable, context: Context, thisArg: Any?, args: Array<Any?>): Any? {
         val cc = context as? CoreContext
         if (cc != null) {
             // QUIRK Q249 (fixed): a strict function got `undefined` for a `null` thisArg

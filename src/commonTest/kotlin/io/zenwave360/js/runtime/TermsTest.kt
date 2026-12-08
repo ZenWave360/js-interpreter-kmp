@@ -392,7 +392,7 @@ class TermsTest {
         val ctx = CoreContext()
         // Object.prototype.toString (J.010) makes a host map / list a plain "[object Object]" operand
         assertEquals("[object Object]", Terms.add(mutableMapOf<String, Any?>("a" to 1), "", ctx))
-        assertFailsWith<JsErrorException> { Terms.mul(mutableListOf<Any?>(), 2, ctx) } // JsArray stub has no prototype until J.011
+        assertEquals(0, Terms.mul(mutableListOf<Any?>(), 2, ctx)) // [] -> "" -> 0
         assertEquals("[object Object]", Terms.toStringCoerce(mutableMapOf<String, Any?>("a" to 1), null))
         assertEquals("[object Object]", Terms.toStringCoerce(mutableListOf<Any?>(1), null))
         val cyclic = HashMap<String, Any?>()

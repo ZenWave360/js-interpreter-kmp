@@ -8,8 +8,7 @@ import kotlin.test.assertEquals
  * `Function.prototype` and the `Function` constructor (J.010). Upstream: the J.010-deferred rows of
  * karate-js/src/test/java/io/karatelabs/js/JsFunctionTest.java (`testFunctionPrototypeToString`,
  * `testFunctionToStringReflection`, `testCallAndApply`, `testBindThisAndArgs`, `testBoundFunctionLength`,
- * `testFunctionGlobal*`) plus new rows for the fixed quirks (Q249). Still deferred: the `[].flat.bind(a)`
- * row of `testBindThisAndArgs` (J.011), `testBuiltinMethodLengthAndName` (Date, J.015),
+ * `testFunctionGlobal*`) plus new rows for the fixed quirks (Q249). Still deferred: `testBuiltinMethodLengthAndName` (Date, J.015),
  * `testNewOnNonConstructorThrows` built-in rows (`Date.now`, `Math.abs`: J.013/J.015).
  */
 internal class JsFunctionPrototypeTest : EvalSupport() {
@@ -54,6 +53,8 @@ internal class JsFunctionPrototypeTest : EvalSupport() {
         assertEquals(true, eval("function P(){}; var B = P.bind(null); new B() instanceof P"))
         assertEquals("TypeError", eval("var B = (() => 1).bind(null); try { new B() } catch (e) { e.name }"))
         assertEquals("TypeError", eval("try { Function.prototype.bind.call({}) } catch (e) { e.name }"))
+        // bind gives a built-in a fixed receiver: the test262 `[].flat.bind(a)()` pattern
+        matchEval("var a = [[1, 2], [3, 4]]; var fn = [].flat.bind(a); fn()", "[1, 2, 3, 4]")
     }
 
     @Test

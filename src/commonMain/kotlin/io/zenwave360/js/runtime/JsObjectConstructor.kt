@@ -6,8 +6,8 @@ package io.zenwave360.js.runtime
  * (§20.1.1.1 with no `newTarget`). Static methods are [JsBuiltinMethod]s with spec `name` / `length`,
  * `{writable, configurable}` attributes; `prototype` is all-false.
  *
- * Upstream: karate-js/src/main/java/io/karatelabs/js/JsObjectConstructor.java. Not ported:
- * `Object.groupBy` (needs the J.011 `GroupByImpl`, added there).
+ * Upstream: karate-js/src/main/java/io/karatelabs/js/JsObjectConstructor.java. `Object.groupBy` over
+ * [GroupByImpl] (J.011).
  * QUIRK Q247 (fixed): `Object.is()` with fewer than two arguments is `Object.is(undefined, undefined)`;
  * `Object.create`, `setPrototypeOf` and `defineProperty` validate their arguments (TypeError) instead
  * of ignoring them; descriptors follow ValidateAndApplyPropertyDescriptor (§10.1.6.3).
@@ -28,6 +28,9 @@ internal class JsObjectConstructor : JsFunction() {
         method("setPrototypeOf", 2, ::setPrototypeOf)
         method("hasOwn", 2, ::hasOwn)
         method("getOwnPropertyNames", 1, ::getOwnPropertyNames)
+        method("groupBy", 2) { ctx, args ->
+            GroupByImpl.toNullProtoObject(GroupByImpl.run(arg(args, 0), arg(args, 1), true, ctx))
+        }
         method("getOwnPropertySymbols", 1, ::getOwnPropertySymbols)
         method("getOwnPropertyDescriptor", 2, ::getOwnPropertyDescriptor)
         method("getOwnPropertyDescriptors", 1, ::getOwnPropertyDescriptors)
@@ -173,10 +176,9 @@ internal class JsObjectConstructor : JsFunction() {
         val proto = arg(args, 1)
         if (proto != null && proto !is ObjectLike) throw JsErrorException.typeError("Object prototype may only be an Object or null")
         if (o !is ObjectLike) return o
-        if (o is JsObject) {
+        if (o is JsObject || o is JsArray) {
             o.putMember("__proto__", proto) // checked: non-extensible, cyclic -> TypeError
         } else if (o.prototype !== proto) {
-            // TODO(J.011): JsArray prototype assignment
             throw JsErrorException.typeError("Cannot set prototype of this object")
         }
         return o
@@ -246,7 +248,7 @@ internal class JsObjectConstructor : JsFunction() {
         val k = if (sym != null) null else Terms.toPropertyKey(key, cc)
         if (cc != null && cc.isError()) return JsUndefined
         val desc = OwnProps.toDescriptor(arg(args, 2), cc) ?: return JsUndefined
-        OwnProps.define(target, sym, k, desc)
+        OwnProps.define(target, sym, k, desc, cc)
         return target
     }
 
@@ -272,7 +274,7 @@ internal class JsObjectConstructor : JsFunction() {
                 pending.add(Triple(sym, null, OwnProps.toDescriptor(d, cc) ?: return JsUndefined))
             }
         }
-        for ((sym, k, d) in pending) OwnProps.define(target, sym, k, d)
+        for ((sym, k, d) in pending) OwnProps.define(target, sym, k, d, cc)
         return target
     }
 
@@ -323,13 +325,7 @@ internal object OwnProps {
     fun ownKeys(o: Any?): List<String> = when (o) {
         is String -> List(o.length) { it.toString() } + "length"
         is JsObject -> o.allOwnKeys()
-        is JsArray -> {
-            val out = ArrayList<String>()
-            for (i in 0 until o.size) if (o.hasOwnIndexedSlot(i.toLong())) out.add(i.toString())
-            for (k in o.toMap().keys) if (parseArrayIndex(k) < 0) out.add(k)
-            out.add("length")
-            out
-        }
+        is JsArray -> o.ownKeysList()
         is Prototype -> o.ownKeys()
         is ObjectLike -> orderedOwnKeys(o.toMap().keys.toList())
         is Map<*, *> -> orderedOwnKeys(o.keys.map { Terms.toPropertyKey(it) })
@@ -358,8 +354,7 @@ internal object OwnProps {
         is String -> if (key == "length") 0 else Attrs.ENUMERABLE
         is JsObject -> o.getOwnAttrs(key)
         is Prototype -> o.getOwnAttrs(key)
-        // TODO(J.011): per-element attributes
-        is JsArray -> if (key == "length") Attrs.WRITABLE else Attrs.DEFAULT
+        is JsArray -> o.getOwnAttrs(key)
         is List<*> -> if (key == "length") Attrs.WRITABLE else Attrs.DEFAULT
         else -> Attrs.DEFAULT
     }
@@ -475,8 +470,19 @@ internal object OwnProps {
     }
 
     /** DefinePropertyOrThrow (§7.3.8) on [target] for the string key [key] or the symbol [sym]. */
-    fun define(target: Any?, sym: JsSymbol?, key: String?, desc: Desc) {
+    fun define(target: Any?, sym: JsSymbol?, key: String?, desc: Desc, cc: CoreContext? = null) {
         val label = sym?.toString() ?: key!!
+        if (target is JsArray && sym == null) {
+            if (key == "length") {
+                defineArrayLength(target, desc, cc)
+                return
+            }
+            val idx = parseArrayIndex(key!!)
+            // §10.4.2.1 step 3: a new index at or past a non-writable length is rejected
+            if (idx >= target.length && !target.isLengthWritable) {
+                throw JsErrorException.typeError("Cannot define property $key, object is not extensible")
+            }
+        }
         val cur = if (sym != null) ownOfSymbol(target, sym) else getOwn(target, key!!)
         val extensible = (target as? ObjectLike)?.isExtensible ?: true
         if (sym != null && target !is JsObject) return
@@ -489,12 +495,33 @@ internal object OwnProps {
             })
     }
 
+    /** §10.4.2.4 ArraySetLength with a descriptor (`Object.defineProperty(arr, "length", d)`). */
+    private fun defineArrayLength(arr: JsArray, desc: Desc, cc: CoreContext?) {
+        fun fail(): Nothing = throw JsErrorException.typeError("Cannot redefine property: length")
+        // coercion (RangeError) precedes descriptor validation (TypeError)
+        val newLen = if (desc.hasValue) (arr.coerceLength(desc.value, cc) ?: return) else -1L
+        if (desc.configurable == true || desc.enumerable == true || desc.isAccessor) fail()
+        if (!desc.hasValue) {
+            if (desc.writable == true && !arr.isLengthWritable) fail()
+            if (desc.writable == false) arr.setLengthWritable(false)
+            return
+        }
+        val old = arr.length
+        if (!arr.isLengthWritable) {
+            if (desc.writable == true || newLen != old) fail()
+            return
+        }
+        val complete = arr.setLength(newLen)
+        if (desc.writable == false) arr.setLengthWritable(false)
+        if (!complete) fail()
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun writeData(target: Any?, key: String, value: Any?, attrs: Int) {
         when (target) {
             is JsObject -> target.defineOwn(key, value, attrs)
             is Prototype -> target.defineOwn(key, value, attrs)
-            // TODO(J.011): JsArray index / length descriptors
+            is JsArray -> target.defineOwn(key, value, attrs)
             is ObjectLike -> target.putMember(key, value)
             is MutableMap<*, *> -> (target as MutableMap<String, Any?>)[key] = value
             else -> {}
@@ -505,6 +532,7 @@ internal object OwnProps {
         when (target) {
             is JsObject -> target.defineOwnAccessor(key, getter, setter, attrs)
             is Prototype -> target.defineOwnAccessor(key, getter, setter, attrs)
+            is JsArray -> target.defineOwnAccessor(key, getter, setter, attrs)
             else -> throw JsErrorException.typeError("Cannot define accessor property '$key' on this object")
         }
     }

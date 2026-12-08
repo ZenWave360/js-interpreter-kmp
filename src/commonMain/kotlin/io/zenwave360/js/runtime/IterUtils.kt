@@ -50,7 +50,9 @@ internal object IterUtils {
         if (source is JsArray) {
             // the dense fast path only while the untampered built-in @@iterator still resolves
             val fn = readMember(source, SYMBOL_ITERATOR, context)
-            if (fn is JsBuiltinMethod && fn.delegate === SYMBOL_ITERATOR_METHOD) return listIterator(source.list)
+            if (fn is JsBuiltinMethod && (fn.delegate === SYMBOL_ITERATOR_METHOD || fn.delegate === JsArrayPrototype.VALUES)) {
+                return source.valuesIterator(context as? CoreContext)
+            }
             if (isJsErrored(context)) return EXHAUSTED // a throwing @@iterator getter propagates
             if (fn is JsCallable) return userIterator(fn, source, context)
             return null // deleted / non-callable

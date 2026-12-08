@@ -537,7 +537,6 @@ internal object PropertyAccess {
 
     /** Host list view of [o] for dense access: a [JsArray]'s storage or a host `List`; `null` otherwise. */
     private fun denseList(o: Any?): List<Any?>? = when (o) {
-        is JsArray -> o.list
         is List<*> -> o
         else -> null
     }
@@ -586,23 +585,7 @@ internal object PropertyAccess {
             throw JsErrorException.typeError("cannot read properties of ${Terms.describe(obj)} (reading '$name')")
         }
         when (obj) {
-            // TODO(J.011): keep this branch first if JsArray becomes a JsObject subclass.
-            is JsArray -> {
-                // Own properties pass through raw: a literal null stored at an index/key stays null
-                val ownSlot = obj.getOwnSlot(name)
-                if (ownSlot != null) return ownSlot.read(obj, context)
-                if (name == "__proto__") return obj.prototype ?: UNDEFINED
-                // `length` or a present dense element (virtual, so subclass storage is honored)
-                val intrinsic = obj.resolveOwnIntrinsic(name)
-                if (intrinsic != null) return intrinsic
-                val proto = obj.prototype
-                val result = proto?.getMember(name, obj, context)
-                if (isFound(result)) return result
-                // An own dense element holding literal null reads as absent in resolveOwnIntrinsic
-                // but IS an own property: return the chain result raw.
-                if (name.isNotEmpty() && name[0] in '0'..'9' && obj.hasOwnIndexedSlot(parseArrayIndex(name))) return result
-                return UNDEFINED
-            }
+            is JsArray -> return obj.getProp(name, obj, context)
             is JsObject -> {
                 // single own-slot probe: the own-hit branch of 3-arg getMember is exactly slot.read
                 val own = obj.getOwnSlot(name)
@@ -653,7 +636,6 @@ internal object PropertyAccess {
     // ---- writes ------------------------------------------------------------------------------
 
     private fun mutableDenseList(o: Any?): MutableList<Any?>? = when (o) {
-        is JsArray -> o.list
         is MutableList<*> -> {
             @Suppress("UNCHECKED_CAST")
             o as MutableList<Any?>
@@ -674,11 +656,8 @@ internal object PropertyAccess {
                 setByName(obj, Terms.toPropertyKey(index), value, context)
                 return
             }
-            // A JsArray with a descriptor at this index (accessor / attributed data property) or a
-            // non-extensible / sealed / frozen array takes the slow path through setByName, which
-            // honors setters, writable=false and the integrity bits.
-            if (obj is JsArray && (obj.hasIndexedDescriptor(i) || !obj.isExtensible)) {
-                setByName(obj, i.toString(), value, context)
+            if (obj is JsArray) {
+                obj.setIndexed(i, value, context)
                 return
             }
             val list = mutableDenseList(obj)
@@ -688,9 +667,7 @@ internal object PropertyAccess {
                 } else {
                     // arr[i] = x for i >= length extends the array with holes (own property absent);
                     // host lists do not model holes: undefined is the closest representable value.
-                    val pad: Any? = if (obj is JsArray) JsArray.HOLE else UNDEFINED
-                    if (obj is JsArray) obj.checkDensePad(i)
-                    while (list.size < i) list.add(pad)
+                    while (list.size < i) list.add(UNDEFINED)
                     list.add(value)
                 }
                 return
@@ -714,7 +691,12 @@ internal object PropertyAccess {
             obj is ObjectLike -> {
                 // Spec ArraySetLength needs the context for valueOf/toString coercion.
                 if (obj is JsArray && name == "length") {
-                    obj.handleLengthAssign(value, context)
+                    if (!obj.isLengthWritable) {
+                        if (context.strict) JsObject.failReadOnly(name)
+                        return
+                    }
+                    val ok = obj.handleLengthAssign(value, context)
+                    if (!ok && context.strict && !context.isError()) JsObject.failReadOnly(name)
                     return
                 }
                 // An accessor anywhere on the chain: invoke its setter via slot.write, preserving the

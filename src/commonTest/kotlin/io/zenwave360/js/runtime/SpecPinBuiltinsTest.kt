@@ -312,4 +312,263 @@ internal class SpecPinBuiltinsTest : EvalSupport() {
                         " var d = Object.getOwnPropertyDescriptor(obj, 'x');" +
                         " typeof d.get === 'function' && d.value === undefined"));
     }
+
+    @Test
+    fun forLet_perIterationBindingCapturedByClosures() {
+        // Each iteration captures a distinct `i` binding (classic loop-closure test).
+        assertEquals("0,1,2", eval(
+                "var fns = []; for (let i = 0; i < 3; i++) { fns.push(function() { return i; }); }"
+                        + " fns.map(function(f) { return f(); }).join(',');"))
+    }
+
+    @Test
+    fun copyDataProperties_skipsNonEnumerable() {
+        assertEquals(false, eval("var o = {a: 1};"
+                + " Object.defineProperty(o, 'h', {value: 4, enumerable: false}); 'h' in {...o}"))
+        assertEquals("b", eval("var o = {a: 1, b: 2};"
+                + " Object.defineProperty(o, 'h', {value: 4, enumerable: false});"
+                + " var {a, ...r} = o; Object.keys(r).join(',')"))
+    }
+
+    @Test
+    fun pastEndIndexedWritePadsWithHoles() {
+        // Spec: arr[i] = x for i >= length extends length and leaves
+        // [oldLen, i) as absent indices (sparse holes), not as explicit
+        // undefined. So hasOwnProperty must report false for the gap.
+        assertEquals(false, eval("var a = []; a[5] = 'x'; a.hasOwnProperty(0)"))
+        assertEquals(false, eval("var a = []; a[5] = 'x'; a.hasOwnProperty(4)"))
+        assertEquals(true, eval("var a = []; a[5] = 'x'; a.hasOwnProperty(5)"))
+        assertEquals(6, eval("var a = []; a[5] = 'x'; a.length"))
+        // The gap reads as undefined per JS semantics — same as a literal
+        // hole. typeof of a hole is "undefined".
+        assertEquals("undefined", eval("var a = []; a[5] = 'x'; typeof a[0]"))
+    }
+
+    @Test
+    fun objectGroupBy_returnsNullPrototype() {
+        assertEquals(true, eval(
+                "var o = Object.groupBy([1,2,3], i => i % 2 ? 'odd' : 'even');"
+                        + " Object.getPrototypeOf(o) === null"))
+        assertEquals("undefined", eval(
+                "typeof Object.groupBy([1], () => 'k').hasOwnProperty"))
+    }
+
+    @Test
+    fun sparseHole_hasOwnProperty_false() {
+        assertEquals(false, eval("[,,,].hasOwnProperty(0)"))
+        assertEquals(false, eval("[,,,1].hasOwnProperty(0)"))
+        assertEquals(true, eval("[,,,1].hasOwnProperty(3)"))
+    }
+
+    @Test
+    fun frozenArrayBlocksHoleFill() {
+        // Filling a HOLE creates a new own property — frozen blocks it.
+        // Use [1,,3] not [,,,] because the implementation reads list[i] for
+        // hole detection; HOLE positions count as "key absent".
+        assertEquals(false, eval(
+                "var a = [1,,3]; Object.freeze(a); a[1] = 2; a.hasOwnProperty(1)"))
+    }
+
+    @Test
+    fun postfix_aLineTerminatorBeforeItMakesItPrefix() {
+        // ES 13.4: `a\n++\nb` is `a; ++b`, not `a++; b`
+        assertEquals("1,2", eval("var a=1,b=1;\na\n++\nb;\n'' + [a, b]"))
+        assertEquals("1,0", eval("var a=1,b=1;\na\n--\nb;\n'' + [a, b]"))
+        assertEquals("1,2", eval("var a=1,b=1;\na /*\n*/ ++b;\n'' + [a, b]"))
+        assertEquals("1,2", eval("var a=1,b=1;\na ++b;\n'' + [a, b]"))
+        assertEquals("2,1", eval("var a=1,b=1;\na++\nb;\n'' + [a, b]"))
+        assertEquals("2,1", eval("var a=1,b=1;\na /* c */ ++;\nb;\n'' + [a, b]"))
+        assertEquals("1,2", eval("var o={x:1},b=1;\no.x\n++b;\n'' + [o.x, b]"))
+    }
+
+    @Test
+    fun numericOperators_dispatchToPrimitiveOnObjects() {
+        assertEquals(42, eval("({valueOf:function(){return 6}}) * 7"))
+        assertEquals(6, eval("10 - ({valueOf:function(){return 4}})"))
+        assertEquals(2, eval("({valueOf:function(){return 6}}) & 3"))
+        assertEquals(-9, eval("-({valueOf:function(){return 9}})"))
+        assertEquals(-3, eval("~({valueOf:function(){return 2}})"))
+        assertEquals(6, eval("[3] * 2"))
+    }
+
+    @Test
+    fun lenient_writeToFrozenArrayIndexIsSilent() {
+        assertEquals(1, eval(
+                "var a = [1, 2, 3]; Object.freeze(a); a[0] = 99; a[0]"))
+    }
+
+    @Test
+    fun nonExtensibleArrayBlocksLengthExtension() {
+        // QUIRK Q508 (fixed): upstream pinned 3; `length` is an existing own property, so growing it
+        // creates nothing (§10.4.2.4) and is allowed on a non-extensible array
+        assertEquals(10, eval(
+                "var a = [1, 2, 3]; Object.preventExtensions(a); a.length = 10; a.length"))
+    }
+
+    @Test
+    fun forHeader_absentCondition_letBindingIsPerIteration() {
+        // The per-iteration let path must also treat the absent condition as true.
+        assertEquals(3, eval("function f() { for (let i = 0; ; i++) { if (i >= 3) return i; } } f()"))
+        // Per-iteration capture semantics hold without a condition clause.
+        assertEquals("0,1,2", eval(
+                "var fns = []; for (let i = 0; ; i++) { if (i >= 3) break; fns.push(function() { return i; }); }"
+                        + " fns.map(function(f) { return f(); }).join(',');"))
+    }
+
+    @Test
+    fun explicitUndefined_hasOwnProperty_true() {
+        assertEquals(true, eval("[undefined].hasOwnProperty(0)"))
+    }
+
+    @Test
+    fun lenient_extendFrozenArrayIsSilent() {
+        assertEquals(3, eval(
+                "var a = [1, 2, 3]; Object.freeze(a); a[5] = 'x'; a.length"))
+    }
+
+    @Test
+    fun sealedArrayDescriptorReportsNonConfigurableButWritable() {
+        assertEquals(true, eval(
+                "var a = [1]; Object.seal(a);"
+                        + " Object.getOwnPropertyDescriptor(a, 0).writable"))
+        assertEquals(false, eval(
+                "var a = [1]; Object.seal(a);"
+                        + " Object.getOwnPropertyDescriptor(a, 0).configurable"))
+    }
+
+    @Test
+    fun copyDataProperties_restExcludesBoundKeys() {
+        assertEquals("c", eval("var {a, b, ...r} = {a: 1, b: 2, c: 3}; Object.keys(r).join(',')"))
+        assertEquals("0,1", eval("var {length, ...r} = 'ab'; Object.keys(r).join(',')"))
+    }
+
+    @Test
+    fun jsArray_definePropertyValueNull_readsAsNull() {
+        assertEquals(true, eval(
+                "var a = []; Object.defineProperty(a, '0', {value: null});"
+                        + " a[0] === null"))
+    }
+
+    @Test
+    fun joinEmitsEmptyForHoles() {
+        // Spec §23.1.3.18: join walks 0..length-1, holes contribute "".
+        // Pre-rewrite, join used the hole-skipping {@code jsEntries} which
+        // produced "0,3" — wrong. Locked down so a future "use jsEntries
+        // for join" simplification doesn't regress.
+        assertEquals("0,,,3", eval("[0,,,3].join()"))
+        assertEquals("0,,,3", eval("var x=[]; x[0]=0; x[3]=3; x.join()"))
+        assertEquals(",,,", eval("[,,,,].join()")); // 4 holes → 3 commas
+    }
+
+    @Test
+    fun instanceMethodLookup_identityStable() {
+        // arr.push and (same arr).push resolve to the same function via prototype chain.
+        assertEquals(true, eval("var a = []; a.push === a.push"))
+        // Across two arrays sharing Array.prototype, identity holds.
+        assertEquals(true, eval("[].push === [].push"))
+        // Instance method === prototype method.
+        assertEquals(true, eval("var a = []; a.push === Array.prototype.push"))
+    }
+
+    @Test
+    fun sealedArrayAllowsExistingIndexWriteButBlocksNewIndex() {
+        // Sealed: existing-index modification still allowed (writable=true)
+        // adding a new index is blocked (non-extensible).
+        assertEquals(99, eval(
+                "var a = [1, 2, 3]; Object.seal(a); a[0] = 99; a[0]"))
+        assertEquals(3, eval(
+                "var a = [1, 2, 3]; Object.seal(a); a[5] = 'x'; a.length"))
+    }
+
+    @Test
+    fun nonExtensibleArrayBlocksNewIndexButAllowsExisting() {
+        assertEquals(99, eval(
+                "var a = [1, 2, 3]; Object.preventExtensions(a); a[0] = 99; a[0]"))
+        assertEquals(3, eval(
+                "var a = [1, 2, 3]; Object.preventExtensions(a); a[5] = 'x'; a.length"))
+    }
+
+    @Test
+    fun builtinMethod_attributes_writableConfigurable_notEnumerable() {
+        assertEquals(true, eval(
+                "var d = Object.getOwnPropertyDescriptor(Array.prototype, 'push');"
+                        + " d.writable === true && d.configurable === true && d.enumerable === false"))
+        assertEquals(true, eval(
+                "var d = Object.getOwnPropertyDescriptor(Object.prototype, 'hasOwnProperty');"
+                        + " d.writable === true && d.configurable === true && d.enumerable === false"))
+    }
+
+    @Test
+    fun relational_twoStringPrimitivesCompareAsStrings() {
+        assertEquals(true, eval("'a' < 'b'"))
+        assertEquals(false, eval("'b' < 'a'"))
+        assertEquals(true, eval("'abc' < 'abd'"))
+        assertEquals(true, eval("'a' <= 'a'"))
+        assertEquals(true, eval("'Z' < 'a'")); // UTF-16 code-unit order
+        assertEquals(true, eval("'10' < '9'"))
+        assertEquals(false, eval("'10' < 9")); // one number operand → numeric
+        assertEquals(true, eval("['a'] < 'b'"))
+    }
+
+    @Test
+    fun frozenArrayDescriptorReportsNonWritableNonConfigurable() {
+        assertEquals(false, eval(
+                "var a = [1]; Object.freeze(a);"
+                        + " Object.getOwnPropertyDescriptor(a, 0).writable"))
+        assertEquals(false, eval(
+                "var a = [1]; Object.freeze(a);"
+                        + " Object.getOwnPropertyDescriptor(a, 0).configurable"))
+    }
+
+    @Test
+    fun arrayIteration_honorsTamperedIterator() {
+        assertEquals(true, eval("delete Array.prototype[Symbol.iterator];" +
+                " var r; try { var [x] = [] } catch(e) { r = e instanceof TypeError } r"))
+        assertEquals("10,20,", eval("Array.prototype[Symbol.iterator] = function(){" +
+                " var i=0, self=this; return { next: function(){" +
+                " return i < self.length ? {value: self[i++]*10, done:false} : {done:true} } } };" +
+                " var s=''; for (var x of [1,2]) s+=x+','; s"))
+        assertEquals("none", eval("var arr=[1,2];" +
+                " arr[Symbol.iterator] = function(){ return { next: function(){ return {done:true} } } };" +
+                " var s='none'; for (var x of arr) s = 'iterated'; s"))
+        // the untampered fast path is untouched
+        assertEquals("123", eval("var s=''; for (var x of [1,2,3]) s += x; s"))
+    }
+
+    @Test
+    fun popInvokesPrototypeGetterForHoleAtLastIndex() {
+        assertEquals(1, eval(
+                "var a = new Array(1); var calls = 0;" +
+                        " Object.defineProperty(Array.prototype, '0'," +
+                        "   {get: function(){ calls++; }, configurable: true});" +
+                        " try { a.pop(); } catch (e) {}" +
+                        " var c = calls;" +
+                        " delete Array.prototype['0'];" +
+                        " c"))
+    }
+
+    @Test
+    fun push_degradesToSpecPathOnEveryDirtyCondition() {
+        // defineProperty at index 0 grows length to 1, so push stores at index 1 (the setter is not fired)
+        assertEquals("unset|2|2", eval("var seen = 'unset'; var a = [];" +
+                " Object.defineProperty(a, '0', { set: function(v) { seen = v } });" +
+                " var ret = a.push(42); [seen, a.length, ret].join('|')"))
+        // poisoned Array.prototype[index]: setter fires for a plain array push
+        assertEquals(7, eval("var seen; Object.defineProperty(Array.prototype, '0', {" +
+                " set: function(v) { seen = v }, configurable: true });" +
+                " [].push(7); delete Array.prototype[0]; seen"))
+        assertEquals(0, eval("var a = []; Object.freeze(a); try { a.push(1) } catch (e) {} a.length"))
+        assertEquals(0, eval("var a = []; Object.seal(a); try { a.push(1) } catch (e) {} a.length"))
+        assertEquals(0, eval("var a = []; Object.preventExtensions(a); try { a.push(1) } catch (e) {} a.length"))
+        // QUIRK Q508 (fixed): a non-writable length rejects the append (upstream appended anyway)
+        assertEquals(0, eval("var a = []; Object.defineProperty(a, 'length', { writable: false });" +
+                " try { a.push(1) } catch (e) {} a.length"))
+        assertEquals(3, eval("var a = [1]; a.push(2, 3)"))
+        assertEquals("1,2,3", eval("var a = [1]; a.push(2, 3); a.join(',')"))
+    }
+
+    @Test
+    fun toStringEmitsEmptyForHoles() {
+        assertEquals("0,,,3", eval("[0,,,3].toString()"))
+    }
 }

@@ -15,14 +15,11 @@ import kotlin.test.assertTrue
 /**
  * Upstream: karate-js/src/test/java/io/karatelabs/js/EvalTest.java (mechanically ported per method).
  * `tryCatch` runs its script-level `return` row inside a function (QUIRK Q207).
- * Deferred (need built-ins of J.010–J.016: Object/Array/String/Number/Boolean/Symbol/JSON/Math/Date/Map/Set
- * methods): `restParamDestructuring`, `boxedPrimitives`, `whileLoop`,
- * `inOperatorInsideForInitParensResetNoIn`, `dateToPrimitive`, `newExpressionChaining`,
- * `symbolToPrimitiveDispatch`, `taggedTemplate`, `arrayLiteralSpread`, `inOperator`, `trailingDotNumbers`,
- * `labelledBreak`, `forLoop`, `varObjectDestructuring`, `optionalChainYieldsUndefinedNotNull`,
- * `varArrayDestructuring`, `labelledContinue`, `symbolWellKnownKeys`, `forInStillWorksAfterInOperator`,
- * `doWhileLoop`, `typeofCallable`, `forLoopScope`, `forInLoop`, `forOfLoop`, `multiDeclaratorLet`,
- * `symbolToStringTag`.
+ * Deferred (need built-ins of J.010–J.016:
+ * Object/Array/String/Number/Boolean/Symbol/JSON/Math/Date/Map/Set methods): `boxedPrimitives`,
+ * `dateToPrimitive`, `newExpressionChaining`, `symbolToPrimitiveDispatch`, `taggedTemplate`,
+ * `arrayLiteralSpread`, `trailingDotNumbers`, `labelledBreak`,
+ * `optionalChainYieldsUndefinedNotNull`, `symbolWellKnownKeys`, `typeofCallable`, `forOfLoop`.
  * Deferred to J.017 (host number conversion: integral doubles as Long): `numbers`, `bitwise`.
  */
 internal class EvalTest : EvalSupport() {
