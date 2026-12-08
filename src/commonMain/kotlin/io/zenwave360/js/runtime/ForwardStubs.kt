@@ -2,72 +2,38 @@ package io.zenwave360.js.runtime
 
 import io.zenwave360.js.parser.Node
 
-// Forward stubs for classes owned by later tasks (J.005 needs them to compile). Each is the
+// Forward stubs for classes owned by later tasks (J.005-J.007 need them to compile). Each is the
 // minimal surface the object model uses; the owning task replaces it in place.
 
-/** TODO(J.007): replace with the call context (`Context`). */
-internal interface Context
+/**
+ * TODO(J.009): replace with the real `ContextRoot` (lazy built-in globals, `JsGlobalThis`, console).
+ * Stub: the engine's shared store, `this` = undefined, no built-ins.
+ */
+internal class ContextRoot(override val engine: Engine) : Context {
+    /** Single shared store, same instance as the engine's. */
+    val bindings: BindingsStore get() = engine.bindings
 
-/** TODO(J.007): replace with the real `CoreContext` (scopes, bindings, call info). */
-internal open class CoreContext(
-    /** `this` of the running call; accessor invocation rebinds it. */
-    var thisObject: Any? = null,
-    val engine: Engine? = null,
-) : Context {
-    /** TODO(J.007): strict-mode flag of the running code. */
-    var strict: Boolean = false
+    /** Bumped per top-level eval (REPL re-declaration of top-level let/const). */
+    var evalId: Short = 0
 
-    /** TODO(J.007): receiver published by `PropertyAccess.getCallable` (read right after it returns). */
-    var callReceiver: Any? = null
+    override val thisObject: Any? get() = JsUndefined
 
-    /** TODO(J.007): slot frame of the running function (`SlotTable` analysis). */
-    var frame: Array<Any?>? = null
+    /** TODO(J.009): lazily realizes built-in globals (cached hidden). */
+    fun resolveOrInit(key: String): BindingSlot? = bindings.getSlot(key)
 
-    /** TODO(J.007): pending throw (abrupt completion) of this context, `null` when none. */
-    var error: Any? = null
+    override val parentContext: Context? get() = null
+    override val scope: ContextScope get() = ContextScope.ROOT
+    override val depth: Int get() = -1
+    override val node: Node? get() = null
+    override val path: String get() = "ROOT"
+    override val iteration: Int get() = -1
+    override val callInfo: CallInfo? get() = null
+    override val callArgs: Array<Any?>? get() = null
+    override val returnValue: Any? get() = null
+    override val errorThrown: Any? get() = null
+    override val exitType: ExitType? get() = null
 
-    /** TODO(J.007): `true` after a throw until a try/catch consumes it. */
-    fun isError(): Boolean = error != null
-
-    /** TODO(J.007): error or any other abrupt completion (break/continue/return). */
-    open fun isStopped(): Boolean = error != null
-
-    /** TODO(J.007): child call context (`new CoreContext(parent, null, null)` upstream). */
-    open fun childContext(): CoreContext = CoreContext(engine = engine)
-
-    /** TODO(J.007): adopts the abrupt completion of [child]. */
-    fun updateFrom(child: CoreContext) {
-        error = child.error
-    }
-
-    /** TODO(J.007): name-keyed binding read; [NOT_FOUND] when unbound. */
-    open fun getOrNotFound(name: String): Any? = throw NotImplementedError("J.007: bindings")
-
-    open fun get(name: String): Any? = throw NotImplementedError("J.007: bindings")
-
-    open fun update(name: String, value: Any?): Unit = throw NotImplementedError("J.007: bindings")
-
-    open fun updateSlot(slot: Int, value: Any?): Unit = throw NotImplementedError("J.007: bindings")
-
-    companion object {
-        /** TODO(J.007): sentinel of [getOrNotFound]. */
-        val NOT_FOUND: Any = object {
-            override fun toString(): String = "<<not found>>"
-        }
-    }
-}
-
-/** TODO(J.007): frame-slot markers and TDZ error (`SlotTable`). */
-internal object SlotTable {
-    val UNDECLARED: Any = object {
-        override fun toString(): String = "<<undeclared>>"
-    }
-    val TDZ: Any = object {
-        override fun toString(): String = "<<tdz>>"
-    }
-
-    fun tdzError(name: String): JsErrorException =
-        JsErrorException.referenceError("Cannot access '$name' before initialization")
+    override fun toString(): String = "ROOT"
 }
 
 /** TODO(J.008): replace with the real `JsCallable`. */
@@ -96,6 +62,9 @@ internal fun interface JsInvokable {
 /** TODO(J.008): replace with the real `JsFunction` (name, length, prototype, `call`/`apply`/`bind`). */
 internal abstract class JsFunction : JsObject(), JsCallable {
     override val isJsFunction: Boolean get() = true
+
+    /** Function `name`; anonymous ones get the binding name on first binding (`CoreContext.declare`). */
+    var name: String? = null
 }
 
 /** TODO(J.008): accessor invocation and AST evaluation live in the interpreter. */
@@ -137,6 +106,9 @@ internal class JsErrorException(val errorName: String, message: String) : Runtim
         fun referenceError(message: String) = JsErrorException("ReferenceError", message)
         fun syntaxError(message: String) = JsErrorException("SyntaxError", message)
 
+        /** TDZ access (upstream subclass `Uninitialized`). */
+        fun uninitialized(name: String) = referenceError("cannot access '$name' before initialization")
+
         /** TODO(J.009): "<source> is not a function" for a call target. */
         fun notAFunction(node: Node) = typeError("${node.text} is not a function")
     }
@@ -151,6 +123,9 @@ internal class JsErrorException(val errorName: String, message: String) : Runtim
  */
 internal class Engine {
     var numericPropPolluted: Boolean = false
+
+    /** The global bindings store (shared with the root context). */
+    val bindings: BindingsStore = BindingsStore()
 
     private var protoUserProps: LinkedHashMap<Prototype, LinkedHashMap<String, PropertySlot>>? = null
 
@@ -174,6 +149,9 @@ internal class Engine {
     fun builtinConstructor(name: String): Any? = null
 
     companion object {
+        /** TODO(J.017): JS -> host conversion of a binding value (stub: `undefined` -> `null`). */
+        fun toJava(value: Any?): Any? = if (value === JsUndefined) null else value
+
         /** The engine currently executing JS, `null` outside JS execution. */
         var current: Engine? = null
             private set

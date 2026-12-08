@@ -265,12 +265,13 @@ class JsObjectTest {
         )
         val child = JsObject(null, parent)
         val ctx = CoreContext()
+        val outerThis = ctx.thisObject
         assertEquals("got:obj", child.getMember("v", child, ctx))
         assertSame(JsUndefined, child.getMember("v", child, null)) // no context: undefined
         assertNull(child.getMember("v")) // raw read: accessors have no value
         parent.putMember("v", 7, ctx, false)
         assertEquals(7, stored)
-        assertSame(null, ctx.thisObject) // restored
+        assertSame(outerThis, ctx.thisObject) // restored
     }
 
     @Test

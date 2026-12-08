@@ -839,7 +839,7 @@ internal object Terms {
         val exotic = ol.getMember("@@toPrimitive")
         if (exotic != null && exotic !== UNDEFINED) {
             if (exotic !is JsCallable) throw JsErrorException.typeError("Symbol.toPrimitive method is not callable")
-            val callCtx = context.childContext()
+            val callCtx = CoreContext(context, null, null)
             callCtx.thisObject = ol
             val r = exotic.call(callCtx, arrayOf<Any?>(hint ?: "default"))
             if (callCtx.isError()) {
@@ -858,7 +858,7 @@ internal object Terms {
         for (methodName in order) {
             val fn = ol.getMember(methodName)
             if (fn !is JsCallable) continue
-            val callCtx = context.childContext()
+            val callCtx = CoreContext(context, null, null)
             callCtx.thisObject = ol
             val r = fn.call(callCtx, arrayOf<Any?>())
             if (callCtx.isError()) {
@@ -920,7 +920,7 @@ internal object Terms {
             if (context != null) {
                 val fn = ol.getMember("toString")
                 if (fn is JsCallable) {
-                    val callCtx = context.childContext()
+                    val callCtx = CoreContext(context, null, null)
                     callCtx.thisObject = ol
                     val r = fn.call(callCtx, arrayOf<Any?>())
                     // Propagate a throw via the context so the original JS value keeps its identity

@@ -40,7 +40,7 @@ class TermsTest {
     private fun throwing(name: String): JsObject {
         val o = JsObject()
         o.put(name, JsBuiltinMethod(name, 0) { c, _ ->
-            (c as CoreContext).error = "boom"
+            (c as CoreContext).stopAndThrow("boom")
             null
         })
         return o
