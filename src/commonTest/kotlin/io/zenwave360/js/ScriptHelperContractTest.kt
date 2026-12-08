@@ -321,8 +321,8 @@ class ScriptHelperContractTest {
         assertEquals("TypeError", e.jsErrorName)
         assertEquals("no string", e.jsMessage)
         // plain `call` keeps structured results (views, handles) for non-template hosts
-        assertEquals(listOf("a", 1, true), s.engine.call("arr"))
-        assertEquals(mapOf("a" to 1), s.engine.call("obj"))
+        assertEquals(listOf("a", 1, true), s.engine.call("arr").plain())
+        assertEquals(mapOf("a" to 1), s.engine.call("obj").plain())
     }
 
     @Test

@@ -301,6 +301,11 @@ internal class JsObjectMapView(private val bridge: HostBridge, val target: Objec
 
     override fun get(key: String): Any? = if (containsKey(key)) value(key) else null
 
+    // OQ102: identity of the JS object (views are created per read); never structural over a possibly cyclic graph
+    override fun equals(other: Any?): Boolean = this === other || (other is JsObjectMapView && other.target === target)
+
+    override fun hashCode(): Int = target.hashCode()
+
     /** JSON text (cycles as `"[Circular]"`), never a structural walk. */
     override fun toString(): String = StringUtils.formatJson(target)
 
@@ -322,6 +327,11 @@ internal class JsArrayListView(private val bridge: HostBridge, val target: JsArr
         if (index < 0 || index >= size) throw IndexOutOfBoundsException("index $index, size $size")
         return bridge.toHost(target.getIndexedValue(index, target, null))
     }
+
+    // OQ102: identity of the JS array (views are created per read); never structural over a possibly cyclic graph
+    override fun equals(other: Any?): Boolean = this === other || (other is JsArrayListView && other.target === target)
+
+    override fun hashCode(): Int = target.hashCode()
 
     /** JSON text (cycles as `"[Circular]"`), never a structural walk. */
     override fun toString(): String = StringUtils.formatJson(target)

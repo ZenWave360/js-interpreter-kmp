@@ -25,8 +25,8 @@ import kotlin.jvm.JvmOverloads
  * (fractions, `NaN`, infinities, `-0`); string -> `String`; boolean -> `Boolean`; array -> live read-only
  * `List`; other object -> live read-only `Map` of its own enumerable string-keyed properties (accessor
  * properties read `null`); function -> [JsFunctionHandle]; a host view -> the original host object.
- * Returned views compare structurally (`equals` / `hashCode` of `java.util` collections, so a cyclic
- * result must not be compared) and print as JSON (`toString`, cycle-safe).
+ * Returned views use identity `equals` / `hashCode` (same JS object = equal; never structural, so cyclic
+ * results are safe in a `HashSet` / `HashMap`) and print as JSON (`toString`, cycle-safe).
  *
  * All conversions are lazy and identity-based: no copy, no structural walk of host or JS graphs.
  *

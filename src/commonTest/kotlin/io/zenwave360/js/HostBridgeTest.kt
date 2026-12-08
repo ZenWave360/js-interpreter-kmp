@@ -80,13 +80,13 @@ class HostBridgeTest {
         assertIs<Map<*, *>>(r)
         assertEquals(listOf("a", "b", "c", "d", "g"), r.keys.toList())
         assertEquals(1, r["a"])
-        assertEquals(listOf(1, 2.5, null, null), r["c"])
-        assertEquals(mapOf("e" to true), r["d"])
+        assertEquals(listOf(1, 2.5, null, null), r["c"].plain())
+        assertEquals(mapOf("e" to true), r["d"].plain())
         assertNull(r["g"]) // accessors read null
         assertNull(r["missing"])
-        assertEquals(mapOf("data" to "{\"myKey\":\"myValue\"}"), e.eval("var data = {\"data\": \"{\\\"myKey\\\":\\\"myValue\\\"}\"}; data"))
+        assertEquals(mapOf("data" to "{\"myKey\":\"myValue\"}"), e.eval("var data = {\"data\": \"{\\\"myKey\\\":\\\"myValue\\\"}\"}; data").plain())
         val arr = e.eval("var arr = [1, , 3]; arr") as List<*>
-        assertEquals(listOf(1, null, 3), arr)
+        assertEquals(listOf(1, null, 3), arr.plain())
     }
 
     @Test
@@ -94,10 +94,10 @@ class HostBridgeTest {
         val e = JsEngine()
         val m = e.eval("var o = { a: 1 }; o") as Map<*, *>
         e.eval("o.b = 2; delete o.a")
-        assertEquals(mapOf("b" to 2), m)
+        assertEquals(mapOf("b" to 2), m.plain())
         val l = e.eval("var xs = [1]; xs") as List<*>
         e.eval("xs.push(2)")
-        assertEquals(listOf(1, 2), l)
+        assertEquals(listOf(1, 2), l.plain())
     }
 
     @Test
@@ -183,7 +183,7 @@ class HostBridgeTest {
         assertEquals("0,1,2", e.eval("Object.keys(xs).join()"))
         assertEquals("c", e.eval("xs.slice(-1)[0]"))
         assertEquals("b", e.eval("var [, second] = xs; second"))
-        assertEquals(listOf("a", "b"), e.eval("xs.filter(x => x !== 'c')"))
+        assertEquals(listOf("a", "b"), e.eval("xs.filter(x => x !== 'c')").plain())
     }
 
     @Test
@@ -199,8 +199,8 @@ class HostBridgeTest {
             assertEquals("TypeError", ex.jsErrorName, src)
         }
         assertEquals("TypeError", e.eval("try { ctx.a = 3 } catch (err) { err.name }"))
-        assertEquals(mapOf("a" to 1), e.get("ctx"))
-        assertEquals(listOf(1, 2), e.get("xs"))
+        assertEquals(mapOf("a" to 1), e.get("ctx").plain())
+        assertEquals(listOf(1, 2), e.get("xs").plain())
     }
 
     @Test
@@ -270,7 +270,7 @@ class HostBridgeTest {
         assertEquals("function", e.eval("typeof upper"))
         assertEquals("upper", e.eval("upper.name"))
         assertEquals("ABC", e.eval("upper('abc', 1, 2.5, undefined, null, [1], {a: 1}, true)"))
-        assertEquals(listOf("abc", 1, 2.5, null, null, listOf(1), mapOf("a" to 1), true), seen)
+        assertEquals(listOf("abc", 1, 2.5, null, null, listOf(1), mapOf("a" to 1), true), seen.plain())
         // results: views, functions
         e.put("make", JsHostFunction { mapOf("items" to listOf(1, 2), "fn" to JsHostFunction { a -> (a[0] as Int) * 10 }) })
         assertEquals(20, e.eval("make().fn(make().items[1])"))
@@ -429,7 +429,7 @@ class HostBridgeTest {
         e.eval("(function(){ implicitGlobal = 42; })()")
         assertEquals(42, e.get("implicitGlobal"))
         e.eval("(function(){ shared.fromImplicit = implicitGlobal; })()")
-        assertEquals(mapOf("first" to 1, "second" to 2, "third" to 3, "local" to "inside", "fromImplicit" to 42), e.get("shared"))
+        assertEquals(mapOf("first" to 1, "second" to 2, "third" to 3, "local" to "inside", "fromImplicit" to 42), e.get("shared").plain())
     }
 
     //=== logger =======================================================================================================
