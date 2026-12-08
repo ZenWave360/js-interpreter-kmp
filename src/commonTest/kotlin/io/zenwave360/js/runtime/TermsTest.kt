@@ -527,7 +527,8 @@ class TermsTest {
         assertEquals("abc", Terms.toStringCoerce(JsString("abc"), ctx))
         assertEquals("custom", Terms.toStringCoerce(objWith(toString = { "custom" }), ctx))
         assertEquals("7", Terms.toStringCoerce(objWith(toString = { 7 }), ctx))
-        assertEquals("[object Object]", Terms.toStringCoerce(objWith(toString = { JsObject() }), ctx))
+        // Q518: ToPrimitive(hint string) with no primitive result is a TypeError (upstream: "[object Object]")
+        assertFailsWith<JsErrorException> { Terms.toStringCoerce(objWith(toString = { JsObject() }), ctx) }
         assertEquals("[object Object]", Terms.toStringCoerce(JsObject(), null))
         assertFailsWith<JsErrorException> { Terms.toStringCoerce(JsSymbol("s"), ctx) }
     }

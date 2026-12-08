@@ -16,27 +16,22 @@ import kotlin.test.assertTrue
  * Upstream: karate-js/src/test/java/io/karatelabs/js/SpecPinTest.java (mechanically ported per method;
  * loops over Java arrays hand-ported). `functionDeclAsIfBody_isStrictOnlyParseError` runs its strict
  * script-level `return` row inside a function (QUIRK Q207).
- * Deferred (need built-ins of J.010–J.016): `mathPI_attributes_allFalse`,
+ * Deferred (need built-ins of J.013-J.016): `mathPI_attributes_allFalse`,
  * `jsonStringify_arrayHoleReadsThroughGet`, `setIntersection_orderFollowsSmallerOperand`,
- * `matchAll_honorsStickyAndClonesLastIndex`, `forHeader_absentInit_conditionAndIncrementStillFound`,
- * `relational_coercesInSourceOrderAndForwardsAbrupt`,
- * `mapGetOrInsert_returnsExistingValueWithoutOverwrite`, `looseEquality_coercesObjectsToPrimitives`,
- * `perEngine_userExtensionsDoNotLeak`, `perEngine_freezeDoesNotLeak`,
+ * `matchAll_honorsStickyAndClonesLastIndex`, `mapGetOrInsert_returnsExistingValueWithoutOverwrite`,
  * `getPrototypeOf_setPrototype_returnsObjectPrototype`,
  * `jsonStringify_readsThroughGetAndReturnsUndefinedForUnrepresentableRoot`,
- * `setDifferenceAndSymDiff_basics`,,
- * `protoLiteral_nonObjectValueIgnoredButStillEvaluated`,
- * `mapGetOrInsertComputed_voidReturnSurfacesAsUndefined`,
- * `toBoolean_zeroAndEmptyAreFalsy`,
- * `toBoolean_emptyArrayIsTruthy`, `setUnion_combinesSetsPreservingOrder`,
- * `prototypeMethod_identityStable`,
+ * `setDifferenceAndSymDiff_basics`, `protoLiteral_nonObjectValueIgnoredButStillEvaluated`,
+ * `mapGetOrInsertComputed_voidReturnSurfacesAsUndefined`, `setUnion_combinesSetsPreservingOrder`,
  * `mathConstantIdentity_stableForSameEngine`, `objectSpread_sourceShapes`,
- * `relational_coercesObjectsToPrimitives`, `mapGetOrInsertComputed_callbackSkippedWhenKeyPresent`,
- * `protoLiteral_setsPrototype`, `tdz_closureCreatedBeforeDeclarationSeesTheTdz`,
+ * `mapGetOrInsertComputed_callbackSkippedWhenKeyPresent`, `protoLiteral_setsPrototype`,
  * `mapGroupBy_normalizesNegativeZero`, `setSubsetSupersetDisjoint_basics`,
  * `functionLength_attributes_configurableOnly`, `perEngine_intrinsicsAlwaysAvailable`,
- * `split_unicodeFlagAdvancesOverSurrogatePairs`,,
- * `protoLiteral_onlyThePlainColonFormTriggers`, `objectToNumber_NaN_notNull`.
+ * `split_unicodeFlagAdvancesOverSurrogatePairs`, `protoLiteral_onlyThePlainColonFormTriggers`.
+ * Enabled by J.012 in SpecPinBuiltinsTest: `toBoolean_*`, `prototypeMethod_identityStable`,
+ * `looseEquality_coercesObjectsToPrimitives`, `relational_*`, `objectToNumber_NaN_notNull`,
+ * `perEngine_userExtensionsDoNotLeak`, `perEngine_freezeDoesNotLeak`,
+ * `forHeader_absentInit_conditionAndIncrementStillFound`, `tdz_closureCreatedBeforeDeclarationSeesTheTdz`.
  * Dropped (class / generator / BigInt syntax, D38): `switch_clauseLexicalBindingsAreInTdzFromCaseBlockEntry`,
  * `tdz_classDeclarationIsLexical`, `superAssignment_nullBaseIsTypeErrorAfterRhs`,
  * `numericOperators_forwardAbruptToPrimitive`, `yield_aLineTerminatorAfterItEndsTheExpression`.

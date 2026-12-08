@@ -8,9 +8,8 @@ import kotlin.test.assertNull
 /**
  * Upstream: karate-js/src/test/java/io/karatelabs/js/JsArrayTest.java.
  * Dropped: `testDev` (empty), `testJavaNativeArrayMethods` / `testUint8ArrayLength` (Java arrays,
- * binary, J.017/D38), the `group()` rows (non-standard, not ported), rows needing `JSON` / `String`
- * methods / `Math` (J.012-J.013: JSON rows of `testArrayKeyEnumerationUnaffectedByToMapView`,
- * `flatMap` + `split`, `[].map.call(.., String)`, `Math.pow` rows).
+ * binary, J.017/D38), the `group()` rows (non-standard, not ported), rows needing `JSON` /
+ * `Math` (J.013: JSON rows of `testArrayKeyEnumerationUnaffectedByToMapView`, `Math.pow` rows).
  * Changed expectations (fixed upstream bugs): huge indices are array indices (Q507), `with` out of
  * range throws RangeError (Q509), `keys` / `entries` return iterators (Q509).
  */
@@ -89,6 +88,7 @@ internal class JsArrayTest : EvalSupport() {
         match(eval("[1, 2, 3].map(x => x * 2)"), "[2, 4, 6]")
         match(eval("Array.prototype.map.call([1, 2, 3], x => x * 2)"), "[2, 4, 6]")
         match(eval("[].map.call([1, 2, 3], x => x * 2)"), "[2, 4, 6]")
+        match(eval("[].map.call([1, 2, 3], String)"), "['1', '2', '3']")
         assertEquals("1,2,3", eval("[1, 2, 3].join()"))
         assertEquals("1, 2, 3", eval("[1, 2, 3].join(', ')"))
         match(eval("[].map.call({0:'a',1:'b',length:2}, (x, i) => x + i)"), "['a0','b1']")
@@ -141,6 +141,7 @@ internal class JsArrayTest : EvalSupport() {
         match(eval("[1, [2, , 3]].flat()"), "[1, 2, 3]")
         match(eval("[1, 2, 3].flatMap(x => [x, x * 2])"), "[1, 2, 2, 4, 3, 6]")
         match(eval("[1, 2, 3].flatMap(x => x * 2)"), "[2, 4, 6]")
+        match(eval("[\"hello\", \"world\"].flatMap(word => word.split(''))"), "['h', 'e', 'l', 'l', 'o', 'w', 'o', 'r', 'l', 'd']")
         match(eval("[1, 2, 3].flatMap((x, i) => [x, i])"), "[1, 0, 2, 1, 3, 2]")
         match(eval("[3, 1, 4, 1, 5, 9].sort()"), "[1, 1, 3, 4, 5, 9]")
         match(eval("[10, 9, 1].sort()"), "[1, 10, 9]")

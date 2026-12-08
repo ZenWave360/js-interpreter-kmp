@@ -290,4 +290,122 @@ internal class EvalBuiltinsTest : EvalSupport() {
              "var out = captured.map(function (f) { return f(); }).join(',')")
         assertEquals("0/10,1/9,2/8", get("out"))
     }
+
+    // ---- enabled by J.012 (String / Number / Boolean)
+
+    @Test
+    fun boxedPrimitives() {
+        assertEquals("number", eval("typeof Number(5)"))
+        assertEquals("object", eval("typeof new Number(5)"))
+        assertEquals(true, eval("new Number(5) == 5"))
+        assertEquals(false, eval("new Number(5) === 5"))
+        assertEquals(true, eval("new Number(5) instanceof Number"))
+        assertEquals(false, eval("(5) instanceof Number"))
+        assertEquals(6, eval("new Number(5) + 1"))
+        assertEquals(5, eval("new Number(5).valueOf()"))
+        assertEquals("string", eval("typeof String('x')"))
+        assertEquals("object", eval("typeof new String('x')"))
+        assertEquals(true, eval("new String('hello') == 'hello'"))
+        assertEquals(false, eval("new String('hello') === 'hello'"))
+        assertEquals(true, eval("new String('x') instanceof String"))
+        assertEquals(false, eval("'x' instanceof String"))
+        assertEquals("boolean", eval("typeof Boolean(true)"))
+        assertEquals("object", eval("typeof new Boolean(true)"))
+        assertEquals(true, eval("!!new Boolean(false)"))
+        assertEquals(true, eval("new Boolean(false) instanceof Boolean"))
+        assertEquals(false, eval("false instanceof Boolean"))
+    }
+
+    @Test
+    fun typeofCallable() {
+        assertEquals("function", eval("typeof parseInt"))
+        assertEquals("function", eval("typeof parseFloat"))
+        assertEquals("function", eval("typeof isNaN"))
+        assertEquals("function", eval("typeof isFinite"))
+        assertEquals("function", eval("typeof eval"))
+        assertEquals("function", eval("typeof encodeURIComponent"))
+        assertEquals("function", eval("typeof decodeURIComponent"))
+        assertEquals("function", eval("typeof String"))
+        assertEquals(
+            "MyErr",
+            eval("function MyErr(m) { this.message = m; } try { throw new MyErr('oops'); } catch (e) { e.constructor.name }"),
+        )
+    }
+
+    @Test
+    fun newExpressionChaining() {
+        assertEquals("hello", eval("new String('hello').valueOf()"))
+        assertEquals(5, eval("new Number(5).valueOf()"))
+        assertEquals("HELLO", eval("new String('hello').toUpperCase()"))
+        assertEquals(5, eval("new String('hello').length"))
+    }
+
+    @Test
+    fun forOfLoop() {
+        eval("var a = []; var x; for (x of [1, 2, 3]) a.push(x)")
+        match(get("a"), "[1, 2, 3]")
+        eval("var a = []; var x; for (x of [1, 2, 3]) { if (x == 2) break; a.push(x) }")
+        match(get("a"), "[1]")
+        eval("var a = []; var x; for (x of [1, 2, 3]) { if (x == 2) continue; a.push(x) }")
+        match(get("a"), "[1, 3]")
+        eval("var a = []; for (const x of [1, 2, 3]) a.push(x)")
+        match(get("a"), "[1, 2, 3]")
+        eval("var a = []; for (const c of 'abc') a.push(c)")
+        match(get("a"), "['a', 'b', 'c']")
+    }
+
+    @Test
+    fun trailingDotNumbers() {
+        assertEquals(1, eval("var a = 1.; a"))
+        assertEquals(1000, eval("1.e3"))
+        assertEquals("1", eval("1..toString()"))
+        assertEquals("1.5", eval("1.5.toString()"))
+    }
+
+    @Test
+    fun labelledBreak() {
+        eval(
+            "var trace = ''\n" +
+                "outer:\n" +
+                "for (var a = 0; a < 3; a++) {\n" +
+                "    for (var b = 0; b < 3; b++) {\n" +
+                "        if (b === 1) break outer\n" +
+                "        trace += a + '' + b\n" +
+                "    }\n" +
+                "}\n",
+        )
+        assertEquals("00", get("trace"))
+        eval("var t = ''; o: for (let a = 0; a < 3; a++) { for (let b = 0; b < 3; b++) { if (b === 1) break o; t += a + '' + b } }")
+        assertEquals("00", get("t"))
+        eval("var t = ''; o: for (var a of [0,1,2]) { for (var b of [0,1,2]) { if (b === 1) break o; t += a + '' + b } }")
+        assertEquals("00", get("t"))
+        eval("var t = ''; o: for (var a in [0,1,2]) { for (var b in [0,1,2]) { if (b === '1') break o; t += a + '' + b } }")
+        assertEquals("00", get("t"))
+        eval("var t = ''; o: while (t.length < 6) { while (true) { t += 'x'; break o } }")
+        assertEquals("x", get("t"))
+        eval("var t = ''; o: do { do { t += 'x'; break o } while (true) } while (t.length < 6)")
+        assertEquals("x", get("t"))
+        eval(
+            "var hits = 0\n" +
+                "outer: for (var a = 0; a < 3; a++) {\n" +
+                "    inner: for (var b = 0; b < 3; b++) {\n" +
+                "        if (b === 1) break inner\n" +
+                "        hits++\n" +
+                "    }\n" +
+                "}\n",
+        )
+        assertEquals(3, get("hits"))
+        eval("var i = 0; w: while (true) { i++; if (i === 2) break w }")
+        assertEquals(2, get("i"))
+        eval("var i = 0; d: do { i++; if (i === 2) break d } while (i < 9)")
+        assertEquals(2, get("i"))
+        eval("var b; s: switch (1) { case 1: b = 1; break s; }")
+        assertEquals(1, get("b"))
+        eval("var steps = ''; foo: { steps += 'a'; break foo; steps += 'b' } steps += 'c'")
+        assertEquals("ac", get("steps"))
+        eval("var n = 0; a: b: for (var i = 0; i < 5; i++) { n++; if (i === 2) break a }")
+        assertEquals(3, get("n"))
+        eval("var n = 0; a: b: for (var i = 0; i < 5; i++) { n++; if (i === 2) break b }")
+        assertEquals(3, get("n"))
+    }
 }

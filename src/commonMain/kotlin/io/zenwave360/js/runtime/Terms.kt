@@ -51,7 +51,7 @@ internal object Terms {
      */
     fun numberToString(n: Number): String = if (n is Int) n.toString() else jsDoubleToString(n.toDouble())
 
-    private fun isJsWhiteSpace(c: Char): Boolean = when (c.code) {
+    internal fun isJsWhiteSpace(c: Char): Boolean = when (c.code) {
         0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF -> true
         else -> c.code in 0x2000..0x200A
     }
@@ -830,7 +830,7 @@ internal object Terms {
         if (value == null || value === UNDEFINED) return value
         // §7.1.1: a symbol IS a primitive; every arithmetic / string coercion that reaches it throws
         if (value is JsSymbol) throw JsErrorException.typeError("Cannot convert a Symbol value to a string")
-        if (value is JsPrimitive) return value.jsValue
+        if (value is JsPrimitive && context == null) return value.jsValue
         if (isPrimitive(value)) return value
         val ol = toObjectLike(value)
         if (ol == null || context == null) return value
@@ -912,23 +912,16 @@ internal object Terms {
         if (o == null) return "null"
         if (o === UNDEFINED) return "undefined"
         if (o is Boolean) return o.toString()
-        if (o is JsValue) return o.toString()
+        if (o is JsValue && context == null) return o.toString()
         val ol = toObjectLike(o)
         if (ol != null) {
             if (context != null) {
-                val fn = ol.getMember("toString")
-                if (fn is JsCallable) {
-                    val callCtx = CoreContext(context, null, null)
-                    callCtx.thisObject = ol
-                    val r = fn.call(callCtx, arrayOf<Any?>())
-                    // Propagate a throw via the context so the original JS value keeps its identity
-                    if (callCtx.isError()) {
-                        context.updateFrom(callCtx)
-                        return ""
-                    }
-                    if (r is String) return r
-                    if (r != null && r !== UNDEFINED && r !is ObjectLike) return toStringCoerce(r, null)
-                }
+                // QUIRK Q518 (fixed): only `toString` was called (never `valueOf`, `@@toPrimitive`, or a
+                // fallback when `toString` returned an object); now ToPrimitive(hint string) (J.012).
+                // A throw from user code propagates via the context (the original JS value keeps its identity).
+                val prim = toPrimitive(ol, "string", context)
+                if (context.isError()) return ""
+                return toStringCoerce(prim, null)
             }
             return "[object Object]"
         }

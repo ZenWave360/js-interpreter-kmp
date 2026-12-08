@@ -571,4 +571,166 @@ internal class SpecPinBuiltinsTest : EvalSupport() {
     fun toStringEmitsEmptyForHoles() {
         assertEquals("0,,,3", eval("[0,,,3].toString()"))
     }
+
+    // ---- enabled by J.012 (String / Number / Boolean)
+
+    @Test
+    fun toBoolean_zeroAndEmptyAreFalsy() {
+        assertEquals(false, eval("Boolean(0)"))
+        assertEquals(false, eval("Boolean('')"))
+        assertEquals(false, eval("Boolean(null)"))
+        assertEquals(false, eval("Boolean(undefined)"))
+        assertEquals(false, eval("Boolean(NaN)"))
+    }
+
+    @Test
+    fun toBoolean_emptyArrayIsTruthy() {
+        assertEquals(true, eval("Boolean([])"))
+        assertEquals(true, eval("Boolean({})"))
+    }
+
+    @Test
+    fun prototypeMethod_identityStable() {
+        assertEquals(true, eval("Array.prototype.push === Array.prototype.push"))
+        assertEquals(true, eval("Object.prototype.hasOwnProperty === Object.prototype.hasOwnProperty"))
+        assertEquals(true, eval("String.prototype.indexOf === String.prototype.indexOf"))
+    }
+
+    /** BigInt rows dropped (D38). */
+    @Test
+    fun looseEquality_coercesObjectsToPrimitives() {
+        assertEquals(true, eval("[1] == 1"))
+        assertEquals(true, eval("[] == false"))
+        assertEquals(true, eval("[] == ''"))
+        assertEquals(true, eval("'' == false"))
+        assertEquals(true, eval("[1,2] == '1,2'"))
+        assertEquals(true, eval("({}) == '[object Object]'"))
+        assertEquals(true, eval("({toString:function(){return 'b'}}) == 'b'"))
+        assertEquals(true, eval("({valueOf:function(){return 3}}) == 3"))
+        assertEquals(true, eval("[1] != 2"))
+        assertEquals(false, eval("({}) == ({})"))
+        assertEquals(false, eval("new Number(1) == new Number(1)"))
+        assertEquals(true, eval("var o = {}; o == o"))
+        assertEquals(false, eval("[] == null"))
+        assertEquals(false, eval("({}) == undefined"))
+        assertEquals(true, eval("null == undefined"))
+        assertEquals(false, eval("null == 0"))
+        assertEquals(true, eval("+0 == -0"))
+    }
+
+    @Test
+    fun relational_coercesInSourceOrderAndForwardsAbrupt() {
+        val probes = "var log = [];" +
+            " var a = {valueOf:function(){log.push('a'); return 1}}," +
+            " b = {valueOf:function(){log.push('b'); return 2}};"
+        assertEquals("a,b", eval("$probes a < b; log.join(',')"))
+        assertEquals("a,b", eval("$probes a > b; log.join(',')"))
+        assertEquals("a,b", eval("$probes a <= b; log.join(',')"))
+        assertEquals("a,b", eval("$probes a >= b; log.join(',')"))
+        assertEquals(
+            "MyError",
+            eval(
+                "function MyError(){}; var r;" +
+                    " try { ({valueOf:function(){throw new MyError()}}) > 1 }" +
+                    " catch(e) { r = (e instanceof MyError) ? 'MyError' : ('wrong: '+e) } r",
+            ),
+        )
+        assertEquals(
+            "MyError",
+            eval(
+                "function MyError(){}; var r;" +
+                    " try { ({valueOf:function(){throw new MyError()}}) == 1 }" +
+                    " catch(e) { r = (e instanceof MyError) ? 'MyError' : ('wrong: '+e) } r",
+            ),
+        )
+        assertEquals(
+            "",
+            eval(
+                "var log = [];" +
+                    " var a = {valueOf:function(){throw new Error('poison')}}," +
+                    " b = {valueOf:function(){log.push('b'); return 1}};" +
+                    " try { a > b } catch(e) {} log.join(',')",
+            ),
+        )
+        assertEquals(
+            "none",
+            eval(
+                "var r = 'none';" +
+                    " try { if (({valueOf:function(){throw new Error('poison')}}) < 1)" +
+                    " { r = 'then' } else { r = 'else' } } catch(e) {} r",
+            ),
+        )
+    }
+
+    /** `Date` and BigInt rows dropped (J.015 / D38). */
+    @Test
+    fun relational_coercesObjectsToPrimitives() {
+        assertEquals(true, eval("({valueOf:function(){return 3}}) > 1"))
+        assertEquals(false, eval("({valueOf:function(){return 3}}) < 1"))
+        assertEquals(true, eval("[2] > 1"))
+        assertEquals(true, eval("[2] >= 2"))
+        assertEquals(true, eval("1 < [2]"))
+        assertEquals(true, eval("1 <= [1]"))
+        assertEquals(true, eval("new Number(3) > 2"))
+        assertEquals(true, eval("new String('a') < 'b'"))
+    }
+
+    @Test
+    fun objectToNumber_NaN_notNull() {
+        assertEquals(true, eval("isNaN(Number({}))"))
+        assertEquals(true, eval("isNaN(+{})"))
+    }
+
+    @Test
+    fun perEngine_userExtensionsDoNotLeak() {
+        val a = Engine()
+        a.eval("Array.prototype.fooBar = function() { return 42; };")
+        assertEquals(42, a.eval("[].fooBar()"))
+        val b = Engine()
+        assertEquals("undefined", b.eval("typeof [].fooBar"))
+    }
+
+    @Test
+    fun perEngine_freezeDoesNotLeak() {
+        Engine().eval("Object.freeze(Array.prototype);")
+        val b = Engine()
+        b.eval("Array.prototype.fresh = function() { return 'ok'; };")
+        assertEquals("ok", b.eval("[].fresh()"))
+    }
+
+    @Test
+    fun forHeader_absentInit_conditionAndIncrementStillFound() {
+        assertEquals("xxx", eval("var s = ''; for (; s.length < 3; ) { s += 'x'; } s"))
+        assertEquals(5, eval("var n = 0; for (; n < 5; n++) {} n"))
+    }
+
+    @Test
+    fun tdz_closureCreatedBeforeDeclarationSeesTheTdz() {
+        assertEquals(
+            "ReferenceError",
+            evalBothSlotModes("var r; try { { function f() { x = 1; } f(); let x; } } catch (e) { r = e.name; } r"),
+        )
+        assertEquals(
+            "ReferenceError,ReferenceError",
+            evalBothSlotModes(
+                "function t() { function f() { x = 1; } try { f(); } catch (e) { return e.name; } let x; }" +
+                    " t() + ',' + t()",
+            ),
+        )
+        assertEquals(
+            "ReferenceError",
+            evalBothSlotModes("function f() { x = 1; } var r; try { f(); } catch (e) { r = e.name; } let x; r"),
+        )
+        assertEquals(
+            "5,5",
+            evalBothSlotModes("function t() { { function f() { return x; } let x = 5; return f(); } } t() + ',' + t()"),
+        )
+        assertEquals(
+            "0,1,2",
+            evalBothSlotModes(
+                "var fs = []; for (var i = 0; i < 3; i++) { function g() { return v; } let v = i; fs.push(g); }" +
+                    " fs.map(function (f) { return f(); }).join()",
+            ),
+        )
+    }
 }

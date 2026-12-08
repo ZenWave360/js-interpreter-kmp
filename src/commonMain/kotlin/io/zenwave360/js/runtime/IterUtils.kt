@@ -114,7 +114,7 @@ internal object IterUtils {
     }
 
     /** By code point (§22.1.5.1): a surrogate pair is one element. */
-    private fun stringIterator(text: String): JsIterator = object : JsIterator {
+    internal fun stringIterator(text: String): JsIterator = object : JsIterator {
         var i = 0
 
         override fun hasNext(): Boolean = i < text.length
