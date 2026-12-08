@@ -30,6 +30,7 @@ public open class JsException internal constructor(
 
 /**
  * The step or time budget of a [JsEngine] ran out. JS `try`/`catch`/`finally` cannot intercept it.
+ * Located (`sourceName` / `line` / `column`) at the innermost statement running when it ran out.
  *
  * Upstream: karate-js/src/main/java/io/karatelabs/js/EngineInterruptedException.java (thread-interrupt
  * cancellation replaced by budgets, D38; `EngineTimeoutException` = async drain cap, dropped).

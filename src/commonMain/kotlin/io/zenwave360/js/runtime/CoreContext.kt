@@ -361,6 +361,10 @@ internal class CoreContext private constructor(
     var errorAuthoredLine: Int = 0
         private set
 
+    /** 1-based column of the authored `throw`, 0 otherwise. */
+    var errorAuthoredColumn: Int = 0
+        private set
+
     private fun complete(type: ExitType, label: String?, returned: Any?, error: Any?) {
         exitType = type
         exitLabel = label
@@ -368,6 +372,7 @@ internal class CoreContext private constructor(
         errorThrown = error
         errorAuthored = false
         errorAuthoredLine = 0
+        errorAuthoredColumn = 0
     }
 
     fun stopAndBreak(label: String? = null): Any? {
@@ -380,11 +385,12 @@ internal class CoreContext private constructor(
         return error
     }
 
-    /** [stopAndThrow] from an authored `throw` statement at [line] (1-based). */
-    fun stopAndThrowAuthored(error: Any?, line: Int): Any? {
+    /** [stopAndThrow] from an authored `throw` statement at [line] / [column] (1-based). */
+    fun stopAndThrowAuthored(error: Any?, line: Int, column: Int = 0): Any? {
         stopAndThrow(error)
         errorAuthored = true
         errorAuthoredLine = line
+        errorAuthoredColumn = column
         return error
     }
 
@@ -413,6 +419,7 @@ internal class CoreContext private constructor(
         errorThrown = null
         errorAuthored = false
         errorAuthoredLine = 0
+        errorAuthoredColumn = 0
     }
 
     /**
@@ -426,6 +433,7 @@ internal class CoreContext private constructor(
         savedError: Any?,
         savedAuthored: Boolean,
         savedAuthoredLine: Int,
+        savedAuthoredColumn: Int = 0,
     ) {
         exitType = savedExit
         exitLabel = savedLabel
@@ -433,6 +441,7 @@ internal class CoreContext private constructor(
         errorThrown = savedError
         errorAuthored = savedAuthored
         errorAuthoredLine = savedAuthoredLine
+        errorAuthoredColumn = savedAuthoredColumn
     }
 
     /** Adopts [child]'s completion (return / break / throw propagation). */
@@ -442,6 +451,7 @@ internal class CoreContext private constructor(
         errorThrown = child.errorThrown
         errorAuthored = child.errorAuthored
         errorAuthoredLine = child.errorAuthoredLine
+        errorAuthoredColumn = child.errorAuthoredColumn
         returnValue = child.returnValue
     }
 

@@ -187,8 +187,10 @@ internal class Engine {
     /**
      * Calls [fn] from the host with `this` = `undefined`: [args] converted host -> JS, the result JS -> host.
      * Runs under the budget (fresh when outermost); an uncaught JS throw is a [JsException].
+     * [helper]: script-helper result (`docs/host-contract.md`): primitives as [HostBridge.toHost], any
+     * other value as JS `String(value)` (its `toString` runs inside the budget).
      */
-    fun callFromHost(fn: JsCallable, args: List<Any?>): Any? {
+    fun callFromHost(fn: JsCallable, args: List<Any?>, helper: Boolean = false): Any? {
         val b = bridge
         val jsArgs = arrayOfNulls<Any?>(args.size)
         for (i in args.indices) jsArgs[i] = b.toJs(args[i])
@@ -198,21 +200,34 @@ internal class Engine {
                 val context = CoreContext(root, null, 0, node ?: Node(NodeType.ROOT), ContextScope.GLOBAL, bindings)
                 val result = JsFunctionPrototype.invoke(fn, context, JsUndefined, jsArgs)
                 if (context.isError()) throw Interpreter.errorAsException(context, node ?: Node(NodeType.ROOT))
-                b.toHost(result)
+                if (helper) helperResult(result, context, node) else b.toHost(result)
             }
         } catch (e: Throwable) {
             throw hostFacing(e, node)
         }
     }
 
+    private fun helperResult(result: Any?, context: CoreContext, node: Node?): Any? {
+        val v = if (result is JsPrimitive) result.jsValue else result
+        return when (v) {
+            null, JsUndefined, is String, is Boolean, is Number -> bridge.toHost(v)
+            is JsSymbol -> v.toString()
+            else -> {
+                val s = Terms.toStringCoerce(v, context)
+                if (context.isError()) throw Interpreter.errorAsException(context, node ?: Node(NodeType.ROOT))
+                s
+            }
+        }
+    }
+
     /** Calls the global function [name] from the host (TypeError when it is not a function). */
-    fun callFromHost(name: String, args: List<Any?>): Any? {
+    fun callFromHost(name: String, args: List<Any?>, helper: Boolean = false): Any? {
         val fn = root.get(name)
         if (fn !is JsCallable) {
             val what = if (!root.hasKey(name)) "not defined" else "not a function"
             throw EngineException("TypeError: $name is $what", null, "TypeError", "$name is $what")
         }
-        return callFromHost(fn, args)
+        return callFromHost(fn, args, helper)
     }
 
     /** Global function declarations evaluated so far whose binding still holds a function, declaration order. */

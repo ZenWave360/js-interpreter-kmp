@@ -1295,6 +1295,7 @@ internal object Interpreter {
         return EngineException.at(
             node.toStringError(rawMessage), null, errorName, jsMessage, node.firstToken,
             authored, if (authored) errorThrown else null, if (authored) context.errorAuthoredLine else 0,
+            if (authored) context.errorAuthoredColumn else 0,
         ).also { it.jsValue = JsThrown(errorThrown) }
     }
 
@@ -1348,6 +1349,11 @@ internal object Interpreter {
         try {
             return eval(node, context)
         } catch (e: Exception) {
+            // budget exhaustion: located at the innermost statement running when it ran out (J.019)
+            if (e is JsBudgetExceededException && e.line == 0) {
+                val t = node.firstToken
+                if (t !== Token.EMPTY) throw JsBudgetExceededException(e.message ?: "budget exceeded", t.source.name, t.line + 1, t.col + 1)
+            }
             // already host-facing (avoid duplicate wrapping), or host flow control: as is
             if (e is JsException || e is FlowControlSignal || e is ParserException) throw e
             val first = node.firstToken
@@ -1428,7 +1434,7 @@ internal object Interpreter {
         val result = eval(node[1], context)
         // `throw makeError()` where building the error threw: that inner throw is the real one
         if (context.isError()) return result
-        return context.stopAndThrowAuthored(result, node.firstToken.line + 1)
+        return context.stopAndThrowAuthored(result, node.firstToken.line + 1, node.firstToken.col + 1)
     }
 
     /** The [JsErrorException] on [t]'s cause chain, or `null`. */
@@ -1516,6 +1522,7 @@ internal object Interpreter {
             val savedError = context.errorThrown
             val savedAuthored = context.errorAuthored
             val savedAuthoredLine = context.errorAuthoredLine
+            val savedAuthoredColumn = context.errorAuthoredColumn
             if (savedExit != null) context.reset()
             context.enterScope(ContextScope.BLOCK, node)
             try {
@@ -1527,7 +1534,7 @@ internal object Interpreter {
             if (context.exitType == null) {
                 if (pending != null) throw pending
                 if (savedExit != null) {
-                    context.restoreCompletion(savedExit, savedLabel, savedReturn, savedError, savedAuthored, savedAuthoredLine)
+                    context.restoreCompletion(savedExit, savedLabel, savedReturn, savedError, savedAuthored, savedAuthoredLine, savedAuthoredColumn)
                 }
             }
         }

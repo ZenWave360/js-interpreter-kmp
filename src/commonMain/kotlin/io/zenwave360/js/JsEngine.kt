@@ -86,6 +86,15 @@ public class JsEngine {
     public fun call(name: String, vararg args: Any?): Any? = engine.callFromHost(name, args.asList())
 
     /**
+     * [call] for a template script helper (`docs/host-contract.md`): same arguments (by convention the
+     * helper params then the `options` map: `hash`, `data.root`, `name`), result converted as a helper
+     * return: a string as is, a boolean / number as [call] converts it (so `{{#if (fn)}}` sees a real
+     * boolean), `undefined` / `null` -> `null`, any other value (object, array, function, host view) ->
+     * JS `String(value)` (its `toString` runs under the budget; a throw there is a [JsException]).
+     */
+    public fun callHelper(name: String, vararg args: Any?): Any? = engine.callFromHost(name, args.asList(), helper = true)
+
+    /**
      * Names of the top-level `function` declarations evaluated so far by [eval], in first-declaration
      * order, whose global still holds a function. All names are listed (`_private` ones included: hosts
      * apply their own naming rules).
