@@ -1074,8 +1074,7 @@ internal object Interpreter {
             NodeType.LIT_ARRAY -> evalLitArray(node, context)
             NodeType.LIT_OBJECT -> evalLitObject(node, context)
             NodeType.LIT_TEMPLATE -> evalLitTemplate(node, context)
-            // TODO(J.014): RegExp literal -> JsRegex
-            NodeType.LIT_REGEX -> throw JsErrorException.syntaxError("RegExp literals are not supported yet: ${node.text}")
+            NodeType.LIT_REGEX -> RegExpOps.literal(node.text)
             else -> throw IllegalStateException("unexpected lit expr: $node")
         }
     }

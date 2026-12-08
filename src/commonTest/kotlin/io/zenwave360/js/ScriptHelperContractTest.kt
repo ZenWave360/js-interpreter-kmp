@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ZenWave's Authors and Contributors. MIT, see LICENSE and NOTICE.
 package io.zenwave360.js
 
-import kotlin.test.Ignore
+
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
  * built-in helper is a load error. [HelperSet] mimics that adapter.
  *
  * Model values are host `Map` / `List` graphs (cyclic, as ZenWave models are: entity <-> relationship).
- * Regex-based helpers are `@Ignore`d pending J.014 (RegExp).
+ * Regex-based helpers run on the J.014 RegExp.
  */
 class ScriptHelperContractTest {
 
@@ -501,7 +501,7 @@ class ScriptHelperContractTest {
         assertEquals("TypeError", e.jsErrorName)
     }
 
-    @Ignore // pending J.014 (RegExp)
+
     @Test
     fun regexHelpers() {
         val s = HelperSet(

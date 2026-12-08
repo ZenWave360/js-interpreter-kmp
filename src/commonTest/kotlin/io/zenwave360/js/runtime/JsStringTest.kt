@@ -10,9 +10,8 @@ import kotlin.test.assertTrue
 /**
  * Upstream: karate-js/src/test/java/io/karatelabs/js/JsStringTest.java.
  * Raw line feeds inside string literals are escapes here (a raw newline is a SyntaxError). Dropped: `testDev` (empty), `testEncoding` / `testDecoding` / `testByteArray*` (TextEncoder /
- * Uint8Array, D38). Deferred to J.014 (RegExp): `testSearch`, `testSplitRegexSeparator`, `testReplace`
- * regex rows, `testMatch`, `testReplaceFunctionHonorsGlobalFlag`, `testSplitInterleavesCaptureGroups`,
- * the regex row of `testReplace`. Changed expectation (Q516): `'a'.localeCompare('A')` is -1 (lower case
+ * Uint8Array, D38). The regex rows (`testSearch`, `testSplitRegexSeparator`, `testReplace`, `testMatch`,
+ * `testReplaceFunctionHonorsGlobalFlag`, `testSplitInterleavesCaptureGroups`) are ported (J.014). Changed expectation (Q516): `'a'.localeCompare('A')` is -1 (lower case
  * first), upstream 0. Added rows for the spec argument coercion / `$` substitution (Q512) and the
  * wrapper object.
  */
@@ -360,5 +359,56 @@ internal class JsStringTest : EvalSupport() {
         assertEquals("[b,1]", eval("'abc'.split({ '@@split': function (s, lim) { return '[b,' + lim + ']' } }, 1)"))
         assertEquals("S", eval("'abc'.search({ '@@search': function (s) { return 'S' } })"))
         assertEquals("M", eval("'abc'.match({ '@@match': function (s) { return 'M' } })"))
+    }
+
+    @Test
+    fun searchRegex() {
+        assertEquals(4, eval("'hey JudE'.search(/[A-Z]/)"))
+        assertEquals(-1, eval("'abc'.search(/x/)"))
+        assertEquals(1, eval("'abc'.search('b')"))
+    }
+
+    @Test
+    fun splitRegexSeparator() {
+        assertEquals(listOf("a", "b", "c"), evalList("'a1b2c'.split(/[0-9]/)"))
+        assertEquals(listOf("a", "b"), evalList("'a,b'.split(/,/)"))
+    }
+
+    @Test
+    fun replaceRegexRows() {
+        assertEquals("xxFOOxx", eval("a = 'xxfooxx'; a.replace(/foo/, 'FOO')"))
+        assertEquals("xxFOOxx", eval("a = 'xxfooxx'; a.replace(/f../, 'FOO')"))
+        assertEquals("the cat is", eval("'the Dog is'.replace(/dog/i, 'cat')"))
+        assertEquals("oranges are round, oranges are juicy", eval("'Apples are round, apples are juicy'.replace(/apple/ig, 'orange')"))
+        assertEquals("oranges are round, oranges are juicy", eval("'Apples are round, apples are juicy'.replaceAll(/apple/ig, 'orange')"))
+    }
+
+    @Test
+    fun matchRegexRows() {
+        matchEval("a = 'xxfooxx'; a.match('foo')", "['foo']")
+        matchEval("'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'.match(/[A-E]/gi)", "['A','B','C','D','E','a','b','c','d','e']")
+    }
+
+    @Test
+    fun replaceFunctionHonorsGlobalFlag() {
+        assertEquals("a[1]b[2]", eval("'a1b2'.replace(/\\d/g, function(m){ return '[' + m + ']' })"))
+        assertEquals("a[1]b2", eval("'a1b2'.replace(/\\d/, function(m){ return '[' + m + ']' })"))
+        assertEquals(2, eval("var n = 0; 'a1b2'.replace(/\\d/g, function(){ n++; return '' }); n"))
+        assertEquals("a-1-b-2-", eval("'a1b2'.replace(/\\d/g, function(m, off, s){ return '-' + m + '-' })"))
+        assertEquals(0, eval("var re = /\\d/g; 'a1b2'.replace(re, function(m){ return m }); re.lastIndex"))
+    }
+
+    @Test
+    fun splitInterleavesCaptureGroups() {
+        assertEquals(listOf("a", "1", "b", "2", "c"), evalList("'a1b2c'.split(/(\\d)/)"))
+        assertEquals(listOf("a", "1", "b", "2", "c"), evalList("'a1b2c'.split(/(\\d)/g)"))
+        assertEquals(0, eval("var re = /(\\d)/g; 'a1b'.split(re); re.lastIndex"))
+        assertEquals(true, eval("'a1b'.split(/(x)|(\\d)/)[1] === undefined"))
+        assertEquals(listOf("a", "b"), evalList("'a1b'.split(/\\d/)"))
+        assertEquals(listOf("a", "1"), evalList("'a1b2c'.split(/(\\d)/, 2)"))
+        assertEquals(listOf("a", "b"), evalList("'ab'.split(/(?:)/)"))
+        assertEquals(listOf<Any?>(), evalList("''.split(/(?:)/)"))
+        assertEquals(listOf(""), evalList("''.split(/x/)"))
+        assertEquals(listOf("", "bab"), evalList("'abab'.split(/^a/)"))
     }
 }

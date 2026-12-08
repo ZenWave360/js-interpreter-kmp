@@ -184,6 +184,11 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
         builtins[name] = LazyRef { JsBuiltinMethod(name, length, delegate) }
     }
 
+    /** [install] under [key] with a distinct function `name` (well-known symbol methods: `@@match` named `[Symbol.match]`). */
+    protected fun install(key: String, functionName: String, length: Int, delegate: JsCallable) {
+        builtins[key] = LazyRef { JsBuiltinMethod(functionName, length, delegate) }
+    }
+
     /** Installs a built-in data member. For `constructor` back-references use [installConstructor]. */
     protected fun install(name: String, value: Any?) {
         builtins[name] = value

@@ -27,6 +27,9 @@ internal open class EvalSupport {
     /** A global of the last engine, host-converted. */
     fun get(name: String): Any? = Engine.toJava(engine.bindings.getMember(name))
 
+    /** [eval] of an array-valued script as a list. */
+    fun evalList(src: String): List<Any?> = list(eval(src))
+
     /** Elements of a JS array result (holes as `undefined`). */
     fun list(v: Any?): List<Any?> = (v as JsArray).list.map { JsArray.unwrapHole(it) }
 

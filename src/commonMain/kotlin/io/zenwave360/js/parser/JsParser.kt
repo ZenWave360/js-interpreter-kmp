@@ -326,6 +326,8 @@ internal class JsParser(
             NodeType.RETURN_STMT -> if (node.findParent(NodeType.FN_EXPR) == null && node.findParent(NodeType.FN_ARROW_EXPR) == null) {
                 throw ParserException("'return' outside of a function")
             }
+            // J.014: pattern / flags early errors (§13.2.7.1), by the same parser the RegExp constructor uses
+            NodeType.LIT_REGEX -> checkRegexLiteral(node.text)
             NodeType.LOGIC_NULLISH_EXPR -> {
                 // QUIRK Q208 (fixed): `a || b ?? c` / `a ?? b && c` mixed without parentheses (§13.13)
                 if (node.size >= 3 && (isUnparenthesizedLogical(node[0], NodeType.LOGIC_AND_EXPR) ||
@@ -430,6 +432,16 @@ internal class JsParser(
     }
 
     /** An unlabelled `break` needs an enclosing loop or switch, `continue` an enclosing loop (within the function). */
+    /** Early errors of a regex literal `/body/flags`: invalid flags, malformed or unsupported pattern. */
+    private fun checkRegexLiteral(text: String) {
+        val end = text.lastIndexOf('/')
+        try {
+            io.zenwave360.js.regex.RegexProgram.compile(text.substring(1, end), text.substring(end + 1))
+        } catch (e: io.zenwave360.js.regex.RegexSyntaxException) {
+            throw ParserException(e.message ?: "invalid regular expression")
+        }
+    }
+
     private fun checkBreakContinueTarget(node: Node) {
         val isBreak = node.type == NodeType.BREAK_STMT
         var p = node.parent

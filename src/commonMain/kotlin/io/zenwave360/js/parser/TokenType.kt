@@ -128,18 +128,19 @@ internal enum class TokenType(val keyword: Boolean = false) {
 
     /**
      * Whether a `/` after this token starts a regex literal (true) or is division (false); null = unchanged.
+     * `}` allows a regex (J.014): it usually closes a block or function declaration, `x = {} / 2` is the rarity.
      * The closing [BACKTICK] of a template is handled by [JsLexer] (always false).
      */
     val regexAllowed: Boolean?
         get() = when (this) {
-            L_PAREN, L_BRACKET, L_CURLY, COMMA, SEMI, COLON, EQ, EQ_EQ, EQ_EQ_EQ, NOT_EQ, NOT_EQ_EQ, LT, LT_EQ, GT,
+            L_PAREN, L_BRACKET, L_CURLY, COMMA, SEMI, COLON, R_CURLY, EQ, EQ_EQ, EQ_EQ_EQ, NOT_EQ, NOT_EQ_EQ, LT, LT_EQ, GT,
             GT_EQ, PLUS, PLUS_EQ, MINUS, MINUS_EQ, STAR, STAR_EQ, STAR_STAR, STAR_STAR_EQ, SLASH_EQ, PERCENT,
             PERCENT_EQ, AMP, AMP_EQ, AMP_AMP, AMP_AMP_EQ, PIPE, PIPE_EQ, PIPE_PIPE, PIPE_PIPE_EQ, CARET, CARET_EQ,
             QUES, QUES_QUES, QUES_QUES_EQ, TILDE, NOT, RETURN, TYPEOF, VOID, DELETE, INSTANCEOF, IN, DO, IF, ELSE,
             CASE, DEFAULT, THROW, EQ_GT, DOLLAR_L_CURLY, LT_LT, LT_LT_EQ, GT_GT, GT_GT_EQ, GT_GT_GT, GT_GT_GT_EQ,
             DOT_DOT_DOT,
             -> true
-            R_PAREN, R_BRACKET, R_CURLY, IDENT, PRIVATE_NAME, NUMBER, BIGINT, S_STRING, D_STRING, TRUE, FALSE, NULL,
+            R_PAREN, R_BRACKET, IDENT, PRIVATE_NAME, NUMBER, BIGINT, S_STRING, D_STRING, TRUE, FALSE, NULL,
             REGEX,
             -> false
             else -> null

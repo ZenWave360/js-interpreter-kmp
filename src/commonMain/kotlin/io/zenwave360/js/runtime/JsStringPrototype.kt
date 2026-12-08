@@ -19,7 +19,7 @@ private const val MAX_STRING_LENGTH = 1 shl 29
  * `RequireObjectCoercible(this)` + `ToString(this)` and works on UTF-16 code units. Regular-expression
  * behavior is delegated through the well-known `@@match` / `@@matchAll` / `@@replace` / `@@search` /
  * `@@split` methods of the argument (installed by `RegExp.prototype`, J.014); a string pattern for
- * `match` / `matchAll` / `search` needs `RegExp` construction ([RegExpStub], TODO(J.014)).
+ * `match` / `matchAll` / `search` creates a `RegExp` ([RegExpOps.create]).
  *
  * Upstream: karate-js/src/main/java/io/karatelabs/js/JsStringPrototype.java.
  * QUIRK Q512 (fixed): argument coercion and clamping followed Java rather than the spec (`int`
@@ -173,11 +173,11 @@ internal object JsStringPrototype : Prototype(JsObjectPrototype) {
         return m as? JsCallable ?: throw JsErrorException.typeError("$key is not a function")
     }
 
-    /** §7.2.8 IsRegExp (the `@@match` flag; `RegExp` objects without it are J.014's concern). */
+    /** §7.2.8 IsRegExp (the `@@match` flag, else a RegExp object). */
     internal fun isRegExp(v: Any?, c: Context): Boolean {
         val o = v as? ObjectLike ?: return false
         val m = ArrayOps.getProp(o, "@@match", cc(c))
-        return if (m !== JsUndefined && m != null) Terms.isTruthy(m) else RegExpStub.isRegExpObject(v)
+        return if (m !== JsUndefined && m != null) Terms.isTruthy(m) else v is JsRegex
     }
 
     private fun requireNotRegExp(v: Any?, c: Context, method: String) {
@@ -405,8 +405,11 @@ internal object JsStringPrototype : Prototype(JsObjectPrototype) {
 
     // ---- split / replace / match / search
 
+    /** The receiver passed on to a delegate (`@@match` ...): the primitive string, not its engine-made wrapper (§22.1.3 `O`). */
+    private fun receiver(c: Context): Any? = c.thisObject.let { if (it is JsString) it.value else it }
+
     private fun split(c: Context, args: Array<Any?>): Any? {
-        val thisValue = c.thisObject
+        val thisValue = receiver(c)
         Terms.requireObjectCoercible(thisValue, "String.prototype.split")
         val separator = arg(args, 0)
         val limit = arg(args, 1)
@@ -449,7 +452,7 @@ internal object JsStringPrototype : Prototype(JsObjectPrototype) {
     }
 
     private fun replace(c: Context, args: Array<Any?>): Any? {
-        val thisValue = c.thisObject
+        val thisValue = receiver(c)
         Terms.requireObjectCoercible(thisValue, "String.prototype.replace")
         val search = arg(args, 0)
         var replaceValue = arg(args, 1)
@@ -472,7 +475,7 @@ internal object JsStringPrototype : Prototype(JsObjectPrototype) {
     }
 
     private fun replaceAll(c: Context, args: Array<Any?>): Any? {
-        val thisValue = c.thisObject
+        val thisValue = receiver(c)
         Terms.requireObjectCoercible(thisValue, "String.prototype.replaceAll")
         val search = arg(args, 0)
         var replaceValue = arg(args, 1)
@@ -520,7 +523,7 @@ internal object JsStringPrototype : Prototype(JsObjectPrototype) {
 
     /** `match` / `search`: the argument's own method, else a `RegExp` built from it. */
     private fun delegate(c: Context, args: Array<Any?>, method: String, key: String): Any? {
-        val thisValue = c.thisObject
+        val thisValue = receiver(c)
         Terms.requireObjectCoercible(thisValue, "String.prototype.$method")
         val regexp = arg(args, 0)
         if (regexp != null && regexp !== JsUndefined) {
@@ -528,13 +531,13 @@ internal object JsStringPrototype : Prototype(JsObjectPrototype) {
             if (m != null) return ArrayOps.call(m, c, regexp, thisValue)
         }
         val s = thisStr(c, method)
-        val rx = RegExpStub.create(regexp, JsUndefined, c)
+        val rx = RegExpOps.create(regexp, JsUndefined, c)
         val m = getMethod(rx, key, c) ?: throw JsErrorException.typeError("RegExp.prototype[$key] is not a function")
         return ArrayOps.call(m, c, rx, s)
     }
 
     private fun matchAll(c: Context, args: Array<Any?>): Any? {
-        val thisValue = c.thisObject
+        val thisValue = receiver(c)
         Terms.requireObjectCoercible(thisValue, "String.prototype.matchAll")
         val regexp = arg(args, 0)
         if (regexp != null && regexp !== JsUndefined) {
@@ -549,7 +552,7 @@ internal object JsStringPrototype : Prototype(JsObjectPrototype) {
             if (m != null) return ArrayOps.call(m, c, regexp, thisValue)
         }
         val s = thisStr(c, "matchAll")
-        val rx = RegExpStub.create(regexp, "g", c)
+        val rx = RegExpOps.create(regexp, "g", c)
         val m = getMethod(rx, "@@matchAll", c) ?: throw JsErrorException.typeError("RegExp.prototype[@@matchAll] is not a function")
         return ArrayOps.call(m, c, rx, s)
     }
@@ -610,7 +613,7 @@ internal object JsStringPrototype : Prototype(JsObjectPrototype) {
                     }
                     if (index in 1..m) {
                         val cap = captures[index - 1]
-                        if (cap != null && cap !== JsUndefined) sb.append(str(cap, c))
+                        if (cap !== JsUndefined) sb.append(str(cap, c))
                         i += 1 + digits
                     } else {
                         sb.append('$')
@@ -625,7 +628,7 @@ internal object JsStringPrototype : Prototype(JsObjectPrototype) {
                     } else {
                         val name = replacement.substring(i + 2, close)
                         val cap = ArrayOps.getProp(ArrayOps.toObj(namedCaptures), name, cc(c))
-                        if (cap != null && cap !== JsUndefined) sb.append(str(cap, c))
+                        if (cap !== JsUndefined) sb.append(str(cap, c))
                         i = close + 1
                     }
                 }

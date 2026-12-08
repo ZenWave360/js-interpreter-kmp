@@ -51,6 +51,7 @@ internal object JsObjectPrototype : Prototype(null) {
         o === JsUndefined -> "Undefined"
         o is JsArray || o is List<*> -> "Array"
         o is JsError -> "Error"
+        o is JsRegex -> "RegExp"
         o is JsSymbol -> "Symbol"
         o is JsBoolean || o is Boolean || o === JsBooleanPrototype -> "Boolean"
         o is JsString || o is String || o === JsStringPrototype -> "String"
