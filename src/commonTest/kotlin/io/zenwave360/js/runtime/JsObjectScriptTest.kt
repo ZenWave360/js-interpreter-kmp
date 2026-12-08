@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
  * (`testObjectConstructor*`, `testObjectApi`, `testHasOwn*`, `testGetOwnProperty*`, `testDefineProp*`,
  * extensibility, attribute rows, `testFromEntries*`, `testObjectKeys*`) plus new rows for Q247-Q249.
  * Still deferred: `JSON.stringify` / `.join` / `.indexOf` forms (rewritten with `matchEval` where
- * possible; J.011; the symbol-looking-key JSON rows are in JsonMathRowsTest, J.013), `Map` / `Set` rows of `testFromEntriesTakesAnyIterable` (J.016), Date / Array /
+ * possible; J.011; the symbol-looking-key JSON rows are in JsonMathRowsTest, J.013), Date / Array /
  * String / Number / Boolean / RegExp constructor rows (J.011-J.015). Dropped: `testDev` (empty).
  */
 internal class JsObjectScriptTest : EvalSupport() {

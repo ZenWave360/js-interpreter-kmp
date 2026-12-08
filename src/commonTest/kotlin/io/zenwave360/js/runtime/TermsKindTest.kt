@@ -8,9 +8,9 @@ import kotlin.test.assertFalse
 /**
  * Upstream: karate-js/src/test/java/io/karatelabs/js/TermsKindTest.java. The upstream cases evaluate
  * scripts (`({ a: 1 })`, `new F()`, `Object.create`, `Symbol('x')`, `Math.max`, `new Map()`, ...):
- * ported here with the engine values constructed directly. Deferred to J.008-J.016 (need the
+ * ported here with the engine values constructed directly. Deferred to J.008-J.016 (`new Map()/Set()` rows: JsMapSetTest, J.016) (need the
  * interpreter / builtins): `function F` + `new F()`, `Object.create({a:1})` via script,
- * `Symbol.iterator`, `(function f(){})`, `(() => 1)`, `Math.max`, `Date`, `new Map()/Set()`, `/x/`,
+ * `Symbol.iterator`, `(function f(){})`, `(() => 1)`, `Math.max`, `Date`, `/x/`,
  * `new Error('e')`. Dropped: `class C` / `class M extends Map` (class syntax out) and
  * `testTypedArrayIsNotAPlainArray` (Uint8Array excluded).
  */

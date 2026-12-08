@@ -41,3 +41,4 @@ AST, tokens, slot tables, property slots, prototypes, builtin classes.
 - Budget: fresh per outermost `eval` / `call` / `callHelper` (not per render); a runaway helper leaves the engine usable.
 - Conformance suite: `src/commonTest/kotlin/io/zenwave360/js/ScriptHelperContractTest.kt` (both consumers; regex helpers `@Ignore`d pending J.014).
 - Dates (J.015, OQ104): a JS `Date` result / property converts to a `Long` of epoch milliseconds (`null` for an Invalid Date); hosts do not pass dates in (pass numbers). Local time zone = platform default (kotlinx-datetime).
+- Map / Set (J.016, OQ105): a JS `Map` result / property converts to a live read-only `Map<Any?, Any?>` view (insertion order, keys and values converted on read), a JS `Set` to a live read-only `Set<Any?>` view; handed back to JS they unwrap to the same JS `Map` / `Set`. Identity `equals` / `hashCode`, `toString` `Map(n)` / `Set(n)`. Host `Map` -> JS object view (string keys only); hosts do not pass `Set`.

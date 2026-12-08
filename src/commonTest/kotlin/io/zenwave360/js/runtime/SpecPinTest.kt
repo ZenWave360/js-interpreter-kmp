@@ -16,13 +16,10 @@ import kotlin.test.assertTrue
  * Upstream: karate-js/src/test/java/io/karatelabs/js/SpecPinTest.java (mechanically ported per method;
  * loops over Java arrays hand-ported). `functionDeclAsIfBody_isStrictOnlyParseError` runs its strict
  * script-level `return` row inside a function (QUIRK Q207).
- * Deferred (need built-ins of J.014-J.016): `setIntersection_orderFollowsSmallerOperand`,
- * `matchAll_honorsStickyAndClonesLastIndex`, `mapGetOrInsert_returnsExistingValueWithoutOverwrite`,
- * `getPrototypeOf_setPrototype_returnsObjectPrototype`,
- * `setDifferenceAndSymDiff_basics`, `mapGetOrInsertComputed_voidReturnSurfacesAsUndefined`,
- * `setUnion_combinesSetsPreservingOrder`, `mapGetOrInsertComputed_callbackSkippedWhenKeyPresent`,
- * `mapGroupBy_normalizesNegativeZero`, `setSubsetSupersetDisjoint_basics`,
- * `split_unicodeFlagAdvancesOverSurrogatePairs`. Enabled by J.013 in JsonMathRowsTest:
+ * Deferred (need built-ins of J.014): `matchAll_honorsStickyAndClonesLastIndex`,
+ * `getPrototypeOf_setPrototype_returnsObjectPrototype`, `split_unicodeFlagAdvancesOverSurrogatePairs`. Enabled by J.016 in
+ * JsMapSetTest: `setUnion*`, `setIntersection*`, `setDifferenceAndSymDiff*`, `setSubsetSupersetDisjoint*`, `mapGroupBy*`,
+ * `mapGetOrInsert*`. Enabled by J.013 in JsonMathRowsTest:
  * `mathPI_attributes_allFalse`, `jsonStringify_*`, `mathConstantIdentity_stableForSameEngine`,
  * `objectSpread_sourceShapes`, `protoLiteral_*`, `functionLength_attributes_configurableOnly`,
  * `perEngine_intrinsicsAlwaysAvailable`.

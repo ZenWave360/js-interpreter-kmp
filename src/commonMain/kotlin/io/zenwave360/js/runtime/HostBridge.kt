@@ -23,7 +23,8 @@ import io.zenwave360.js.JsHostFunction
  * integral beyond, else `Double` (fractions, NaN, infinities, `-0`); strings, booleans (boxed ones
  * unwrapped); arrays -> live read-only `List` view ([JsArrayListView]); other objects -> live read-only
  * `Map` view of the own enumerable string-keyed data properties ([JsObjectMapView]; accessors read
- * `null`); functions -> [JsFunctionHandle]; host views -> the original host object; symbols -> their
+ * `null`); a JS `Map` / `Set` -> live read-only `Map` / `Set` view in insertion order ([JsMapHostView] /
+ * [JsSetHostView], OQ105; keys and values converted on read); functions -> [JsFunctionHandle]; host views -> the original host object; symbols -> their
  * description string.
  *
  * Upstream: karate-js/src/main/java/io/karatelabs/js/{ExternalBridge,JavaUtils,JsJava}.java (behaviors
@@ -57,6 +58,8 @@ internal class HostBridge(private val engine: Engine) {
         is HostView -> value
         is JsObjectMapView -> value.target
         is JsArrayListView -> value.target
+        is JsMapHostView -> value.target
+        is JsSetHostView -> value.target
         is HostFunctionHandle -> value.fn
         is Map<*, *> -> cached(value) { HostMapView(this, value) }
         is List<*> -> cached(value) { HostListView(this, value) }
@@ -104,6 +107,8 @@ internal class HostBridge(private val engine: Engine) {
         is HostFunctionObject -> value.fn
         is JsFunctionWrapper -> HostFunctionHandle(engine, value.delegate)
         is JsArray -> JsArrayListView(this, value)
+        is JsMap -> JsMapHostView(this, value) // OQ105: live read-only Map view
+        is JsSet -> JsSetHostView(this, value) // OQ105: live read-only Set view
         is JsCallable -> HostFunctionHandle(engine, value)
         is ObjectLike -> JsObjectMapView(this, value)
         else -> value
@@ -336,4 +341,88 @@ internal class JsArrayListView(private val bridge: HostBridge, val target: JsArr
 
     /** JSON text (cycles as `"[Circular]"`), never a structural walk. */
     override fun toString(): String = StringUtils.formatJson(target)
+}
+
+/** Host key lookup shared by the Map / Set views: a primitive host key is a table hit, anything else is found by `==` on the converted keys. */
+private fun findEntry(bridge: HostBridge, table: OrderedTable, key: Any?): OrderedTable.Entry? {
+    if (key == null || key is String || key is Boolean || key is Number) return table.find(if (key is Number) Terms.narrow(key.toDouble()) else key)
+    for (e in table.snapshot()) if (bridge.toHost(e.key) == key) return e
+    return null
+}
+
+/** Live read-only host `Map` view of a JS `Map` (OQ105): insertion order, keys / values converted on read, identity `equals`. */
+internal class JsMapHostView(private val bridge: HostBridge, val target: JsMap) : AbstractMap<Any?, Any?>() {
+
+    override val entries: Set<Map.Entry<Any?, Any?>>
+        get() = object : AbstractSet<Map.Entry<Any?, Any?>>() {
+            override val size: Int get() = target.table.size
+
+            override fun iterator(): Iterator<Map.Entry<Any?, Any?>> {
+                val live = target.table
+                var cursor = live.start
+                return object : Iterator<Map.Entry<Any?, Any?>> {
+                    private var upcoming: OrderedTable.Entry? = live.nextAfter(cursor)
+
+                    override fun hasNext(): Boolean = upcoming != null
+
+                    override fun next(): Map.Entry<Any?, Any?> {
+                        val e = upcoming ?: throw NoSuchElementException()
+                        cursor = e
+                        upcoming = live.nextAfter(cursor)
+                        return Entry(bridge.toHost(e.key), bridge.toHost(e.value))
+                    }
+                }
+            }
+        }
+
+    override val size: Int get() = target.table.size
+
+    override fun containsKey(key: Any?): Boolean = findEntry(bridge, target.table, key) != null
+
+    override fun get(key: Any?): Any? = findEntry(bridge, target.table, key)?.let { bridge.toHost(it.value) }
+
+    override fun equals(other: Any?): Boolean = this === other || (other is JsMapHostView && other.target === target)
+
+    override fun hashCode(): Int = target.hashCode()
+
+    override fun toString(): String = "Map(${target.table.size})"
+
+    private class Entry(override val key: Any?, override val value: Any?) : Map.Entry<Any?, Any?> {
+        override fun equals(other: Any?): Boolean = other is Map.Entry<*, *> && other.key == key && other.value == value
+
+        override fun hashCode(): Int = (key?.hashCode() ?: 0) xor (value?.hashCode() ?: 0)
+
+        override fun toString(): String = "entry"
+    }
+}
+
+/** Live read-only host `Set` view of a JS `Set` (OQ105): insertion order, elements converted on read, identity `equals`. */
+internal class JsSetHostView(private val bridge: HostBridge, val target: JsSet) : AbstractSet<Any?>() {
+
+    override val size: Int get() = target.table.size
+
+    override fun contains(element: Any?): Boolean = findEntry(bridge, target.table, element) != null
+
+    override fun iterator(): Iterator<Any?> {
+        val live = target.table
+        var cursor = live.start
+        return object : Iterator<Any?> {
+            private var upcoming: OrderedTable.Entry? = live.nextAfter(cursor)
+
+            override fun hasNext(): Boolean = upcoming != null
+
+            override fun next(): Any? {
+                val e = upcoming ?: throw NoSuchElementException()
+                cursor = e
+                upcoming = live.nextAfter(cursor)
+                return bridge.toHost(e.key)
+            }
+        }
+    }
+
+    override fun equals(other: Any?): Boolean = this === other || (other is JsSetHostView && other.target === target)
+
+    override fun hashCode(): Int = target.hashCode()
+
+    override fun toString(): String = "Set(${target.table.size})"
 }

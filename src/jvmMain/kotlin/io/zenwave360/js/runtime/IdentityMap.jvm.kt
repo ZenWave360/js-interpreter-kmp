@@ -10,6 +10,10 @@ internal actual class IdentityMap<V : Any> actual constructor() {
         map[key] = value
     }
 
+    actual fun remove(key: Any) {
+        map.remove(key)
+    }
+
     actual fun clear() = map.clear()
 
     actual val size: Int get() = map.size

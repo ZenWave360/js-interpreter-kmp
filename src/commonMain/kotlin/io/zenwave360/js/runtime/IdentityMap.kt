@@ -10,6 +10,8 @@ internal expect class IdentityMap<V : Any>() {
 
     fun put(key: Any, value: V)
 
+    fun remove(key: Any)
+
     fun clear()
 
     val size: Int
