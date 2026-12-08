@@ -1,0 +1,35 @@
+# Public API (package `io.zenwave360.js`)
+
+Hand-written listing (J.021); everything else is `internal`. Semantics: KDoc, [host-contract.md](host-contract.md). Java names: Kotlin properties as getters/setters (`getMaxSteps`, `setLogger`, ...).
+
+```kotlin
+public class JsEngine {
+    public constructor()
+    public var maxSteps: Long            // >= 0, 0 = unlimited; per outermost eval/call
+    public var timeoutMillis: Long       // >= 0, 0 = unlimited
+    public var logger: JsLogger?         // null = no `console` global
+    @JvmOverloads public fun eval(source: String, sourceName: String = "<eval>"): Any?
+    public fun call(name: String, vararg args: Any?): Any?
+    public fun callHelper(name: String, vararg args: Any?): Any?
+    public fun functionNames(): List<String>
+    public fun get(name: String): Any?
+    public fun put(name: String, value: Any?)
+    public fun remove(name: String)
+}
+
+public fun interface JsHostFunction { public fun call(args: List<Any?>): Any? }
+
+public interface JsFunctionHandle : JsHostFunction { public val name: String }
+
+public fun interface JsLogger { public fun log(message: String) }
+
+public open class JsException : RuntimeException {   // constructor internal
+    public val jsErrorName: String?
+    public val jsMessage: String?
+    public val sourceName: String?
+    public val line: Int       // 1-based, 0 unknown
+    public val column: Int     // 1-based, 0 unknown
+}
+
+public class JsBudgetExceededException : JsException   // constructor internal
+```
