@@ -18,3 +18,4 @@ Running notes for the owner (unattended mode: advance through the manifest, inte
 ## Log
 - 2026-12-08: repo created from asyncapi-tools-kmp `1ee3b12` (subtree split, J.001–J.006), package `io.zenwave360.js`, ZenWave KMP build/CI.
 - 2026-12-08: J.007 done (subagent, default model): Context/CoreContext/BindingsStore/LexicalScope/SlotTable, 52 tests; Q240 (name inference), Q241 (var hoisting) to fix in J.008; ContextLocalVariablesTest dropped (debugger), SlotFrame parity tests deferred to J.008.
+- 2026-12-08: J.008 done (subagent, default model): tree-walking Interpreter, JsFunction(Node), IterUtils; 120 new tests (523 JVM/JS); Q240/Q241 fixed, Q500–Q506 added+fixed; builtin-dependent tests deferred to J.009–J.015; regex literal SyntaxError until J.014. test262 needs J.009 JsEngine.

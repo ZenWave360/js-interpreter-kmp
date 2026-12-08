@@ -221,16 +221,15 @@ class CoreContextTest {
     }
 
     @Test
-    fun nameInferenceOnBindingWrites() {
+    fun noNameInferenceOnBindingWrites() {
+        // QUIRK Q240 (fixed): NamedEvaluation is syntactic (the interpreter), binding writes never name a value
         val f = Fn()
         script.put("g", f)
-        assertEquals("g", f.name)
-        script.put("h", f)
-        assertEquals("g", f.name, "named functions keep their name")
+        assertNull(f.name)
         val f2 = Fn()
         script.put("a", null)
         script.update("a", f2)
-        assertEquals("a", f2.name)
+        assertNull(f2.name)
     }
 
     @Test
@@ -322,7 +321,7 @@ class CoreContextTest {
         assertEquals("TypeError", assertFailsWith<JsErrorException> { ctx.update("c", 3) }.errorName)
         val f = Fn()
         ctx.updateSlot(table.indexOf("v"), f)
-        assertEquals("v", f.name)
+        assertNull(f.name, "no inference on slot writes (Q240)")
     }
 
     @Test

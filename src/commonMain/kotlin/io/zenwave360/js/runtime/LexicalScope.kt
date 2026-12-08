@@ -22,7 +22,17 @@ import kotlin.concurrent.Volatile
  *
  * Upstream: karate-js/src/main/java/io/karatelabs/js/LexicalScope.java.
  */
-internal class LexicalScope private constructor(val names: Array<String>, val scopes: Array<BindScope>) {
+internal class LexicalScope private constructor(
+    val names: Array<String>,
+    val scopes: Array<BindScope>,
+    /**
+     * Function bodies only ([ofFunctionBody]): the VarDeclaredNames bound to `undefined` on entry
+     * (§10.2.11), minus parameter names and `arguments`; `null` for other scopes.
+     */
+    private val varNames: Array<String>? = null,
+) {
+
+    val hoistedVars: Array<String> get() = varNames ?: EMPTY_NAMES
 
     /** (table, slots) of the last frame table this scope ran under; one holder so a racing reader never sees a torn pair. */
     @Volatile
@@ -71,7 +81,38 @@ internal class LexicalScope private constructor(val names: Array<String>, val sc
     }
 
     companion object {
+        private val EMPTY_NAMES = emptyArray<String>()
+
         val NONE: LexicalScope = LexicalScope(emptyArray(), emptyArray())
+
+        /**
+         * The cached instance for a function body BLOCK, carrying its hoisted var names as well (the
+         * body's [of] then finds it). [argNodes]: the function's parameter nodes.
+         */
+        fun ofFunctionBody(body: Node, argNodes: List<Node>): LexicalScope {
+            val m = body.meta
+            if (m is LexicalScope && m.varNames != null) return m
+            val lexical = if (m is LexicalScope) m else compute(body)
+            val vars = varNames(body)
+            if (vars.isNotEmpty()) {
+                val params = ArrayList<String>()
+                for (argNode in argNodes) {
+                    // a concise single-parameter arrow is its own arg node: its first child is the name
+                    if (argNode.type == NodeType.FN_ARROW_EXPR) params.add(argNode.first().text) else JsParser.boundNames(argNode, params)
+                }
+                vars.removeAll { it in params || it == "arguments" }
+            }
+            val ls = LexicalScope(lexical.names, lexical.scopes, if (vars.isEmpty()) EMPTY_NAMES else vars.toTypedArray())
+            body.meta = ls
+            return ls
+        }
+
+        /** VarDeclaredNames of a function body or script (nested functions excluded), deduplicated, in source order. */
+        fun varNames(body: Node): MutableList<String> {
+            val all = ArrayList<String>()
+            JsParser.varDeclaredNames(body, all)
+            return all.distinct().toMutableList()
+        }
 
         /** The cached instance for a BLOCK / FOR_STMT / SWITCH_STMT node. */
         fun of(node: Node): LexicalScope {

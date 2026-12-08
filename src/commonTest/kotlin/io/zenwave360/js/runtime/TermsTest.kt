@@ -576,7 +576,7 @@ class TermsTest {
         assertEquals("object", Terms.typeOf(emptyMap<String, Any?>()))
         assertEquals("symbol", Terms.typeOf(JsSymbol("s")))
         assertEquals("function", Terms.typeOf(JsBuiltinMethod("f", 0) { _, _ -> null }))
-        assertEquals("function", Terms.typeOf(JsInvokable { _, _ -> null }))
+        assertEquals("function", Terms.typeOf(JsInvokable { _ -> null }))
         assertEquals("function", Terms.typeOf(JsCallable { _, _ -> null }))
     }
 

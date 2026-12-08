@@ -13,13 +13,13 @@ import kotlin.test.assertTrue
 
 /**
  * Upstream: karate-js/src/test/java/io/karatelabs/js/SlotFrameTest.java (analyzer engagement part:
- * tables are built from parsed function nodes instead of via `Engine.eval` + reflection). The behavior
- * parity part (`evalBoth`: flag on == flag off for TDZ/const, per-iteration re-arm, scoped-let writes,
- * hot shapes, params/arguments, name inference, closures, loops/compound ops, store interop, hoisting,
- * `mixedWorkloadShape`) needs the interpreter: deferred to J.008. `bindEventSequencesIdentical` dropped
+ * tables are built from parsed function nodes instead of via `Engine.eval` + reflection) and the
+ * behavior parity part ([evalBoth]: flag on == flag off). Q240/Q241 fixed: `nameInferenceOnSlotWrites`
+ * expects `""` for an argument (no syntactic name), `dynamicVarSemanticsPreserved` sees hoisted vars.
+ * Deferred: `mixedWorkloadShape` (`Array.prototype.push`, J.011). `bindEventSequencesIdentical` dropped
  * (bind events are debugger hooks, D38). [LexicalScope] computation is tested beyond upstream.
  */
-class SlotFrameTest {
+internal class SlotFrameTest {
 
     private class Fn(val node: Node, val args: List<Node>, val body: Node)
 
@@ -193,4 +193,88 @@ class SlotFrameTest {
         assertTrue(ctx.hasKey("q"))
         assertEquals(false, ctx.bindings!!.getSlot("q")!!.initialized)
     }
+
+    //=== behavior parity (flag on == flag off) ========================================================================
+
+    @Test
+    fun shadowingParity() {
+        assertEquals(1, evalBoth("function f() { var x = 1; { let x = 2; } return x; } f()"))
+        assertEquals(21, evalBoth("function f() { var x = 1; var r; { let x = 2; r = x; } return r * 10 + x; } f()"))
+    }
+
+    @Test
+    fun tdzAndConstSemantics() {
+        assertEquals("caught", evalBoth("function f() { try { return x + 1; } catch (e) { } let x; return 'caught'; } f()"))
+        assertEquals(true, evalBoth("function f() { let x; return x === undefined; } f()"))
+        assertEquals(5, evalBoth("function f() { let x; x = 5; return x; } f()"))
+        assertEquals("caught", evalBoth("function f() { const c = 1; try { c = 2; } catch (e) { return 'caught'; } return 'no'; } f()"))
+        assertEquals("caught", evalBoth("function f() { try { for (const i = 0; i < 3; i++) { } } catch (e) { return 'caught'; } return 'no'; } f()"))
+    }
+
+    @Test
+    fun blockLetRearmsPerIteration() {
+        assertEquals("TLTLTL", evalBoth("var x = 'g'; function f() { var acc = ''; for (var i = 0; i < 3; i++) { try { acc += x; } catch (e) { acc += 'T'; } let x = 'L'; acc += x; } return acc; } f()"))
+        assertEquals(10, evalBoth("function f(n) { let t = 0; for (let i = 0; i < n; i++) { t += i; } return t; } f(5)"))
+        assertEquals(3, evalBoth("function f() { for (let i = 0; i < 99; i++) { if (i >= 3) return i; } } f()"))
+    }
+
+    @Test
+    fun scopedLetPlainAssignmentWritesTheSlot() {
+        assertEquals("zz", evalBoth("function f() { let acc = ''; let n = 0; while (n < 2) { let s = 'a'; s = 'z'; acc += s; n++; } return acc; } f()"))
+        assertEquals("zz", evalBoth("function f() { let acc = ''; let n = 0; while (n < 2) { let s = 'a'; if (true) { s = 'z'; } acc += s; n++; } return acc; } f()"))
+        assertEquals("z0z1", evalBoth("function f() { let acc = ''; for (let i = 0; i < 2; i++) { let s = 'a'; s = 'z'; acc += s + i; } return acc; } f()"))
+        assertEquals("zzz", evalBoth("function f() { if (true) { let s = 'a'; s = 'z'; return s; } } f() + f() + f()"))
+        assertEquals("g", evalBoth("var s = 'g'; function f() { let n = 0; while (n < 1) { let s = 'a'; s = 'z'; n++; } return s; } f()"))
+        assertEquals("undefined", evalBoth("function f() { let n = 0; while (n < 1) { let s = 'a'; s = 'z'; n++; } return typeof s; } f()"))
+    }
+
+    @Test
+    fun hotShapesComputeCorrectly() {
+        assertEquals(55, evalBoth("function fib(n) { if (n <= 1) return n; return fib(n - 1) + fib(n - 2); } fib(10)"))
+        assertTrue(evalBoth("function run() { var result = 0; for (var i = 0; i < 400; i++) { result += i * 2 + i / 2 - i % 7; result = result * 1.01; } return result; } run()") is Number)
+    }
+
+    @Test
+    fun dynamicVarSemanticsPreserved() {
+        // QUIRK Q241 (fixed): vars are hoisted, a read before the var line sees the local `undefined`
+        assertNull(evalBoth("var x = 42; function f() { var y = x; var x = 1; return y; } f()"))
+        assertEquals(31, evalBoth("var g = 1; function f() { g = 2; var g = 3; return g; } f() * 10 + g"))
+    }
+
+    @Test
+    fun paramDefaultsAndArguments() {
+        assertEquals(6, evalBoth("function f(a, b = a + 1) { return b; } f(5)"))
+        assertEquals(2, evalBoth("function f(a) { return arguments[1]; } f(1, 2)"))
+        assertEquals(7, evalBoth("function f(a, b) { return a + (b === undefined ? 6 : b); } f(1)"))
+    }
+
+    @Test
+    fun nameInferenceOnSlotWrites() {
+        assertEquals("g", evalBoth("function f() { var g = function () {}; return g.name; } f()"))
+        // QUIRK Q240 (fixed): an argument is no NamedEvaluation site
+        assertEquals("", evalBoth("function f(p) { return p.name; } f(function () {})"))
+        assertEquals("a", evalBoth("function f() { var a; a = function () {}; return a.name; } f()"))
+    }
+
+    @Test
+    fun closureCellsShared() =
+        assertEquals(2, evalBoth("function counter() { var n = 0; return { inc: function () { n++; return n; } }; } var c = counter(); c.inc(); c.inc()"))
+
+    @Test
+    fun loopAndCompoundOperators() {
+        assertEquals(6, evalBoth("function f(a) { var t = 0; for (var v of a) t += v; return t; } f([1, 2, 3])"))
+        assertEquals(3, evalBoth("function f(p) { var q = p; q ||= 3; return q; } f(null)"))
+        assertEquals(123, evalBoth("function f() { var i = 1; var a = i++; var b = i; return a * 100 + b * 10 + ++i; } f()"))
+    }
+
+    @Test
+    fun storeAndSlotInterop() {
+        assertEquals(3, evalBoth("function f(p) { var [a, b] = p; return a + b; } f([1, 2])"))
+        assertEquals("undefined", evalBoth("function f() { return typeof zzz; } f()"))
+        assertEquals(5, evalBoth("function f() { var r = 0; try { throw 5; } catch (e) { r = e; } return r; } f()"))
+    }
+
+    @Test
+    fun hoistedFunctionDeclarations() =
+        assertEquals(9, evalBoth("function f() { var r = g(); function g() { return 9; } return r; } f()"))
 }

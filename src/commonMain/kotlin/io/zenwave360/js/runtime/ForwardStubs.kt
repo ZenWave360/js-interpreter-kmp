@@ -1,6 +1,9 @@
 package io.zenwave360.js.runtime
 
+import io.zenwave360.js.parser.JsParser
 import io.zenwave360.js.parser.Node
+import io.zenwave360.js.parser.ParserException
+import io.zenwave360.js.parser.Source
 
 // Forward stubs for classes owned by later tasks (J.005-J.007 need them to compile). Each is the
 // minimal surface the object model uses; the owning task replaces it in place.
@@ -18,8 +21,21 @@ internal class ContextRoot(override val engine: Engine) : Context {
 
     override val thisObject: Any? get() = JsUndefined
 
-    /** TODO(J.009): lazily realizes built-in globals (cached hidden). */
-    fun resolveOrInit(key: String): BindingSlot? = bindings.getSlot(key)
+    /**
+     * TODO(J.009): lazily realizes built-in globals (cached hidden). Stub: only `undefined`, `NaN`,
+     * `Infinity`.
+     */
+    fun resolveOrInit(key: String): BindingSlot? {
+        bindings.getSlot(key)?.let { return it }
+        val v: Any? = when (key) {
+            "undefined" -> JsUndefined
+            "NaN" -> Double.NaN
+            "Infinity" -> Double.POSITIVE_INFINITY
+            else -> return null
+        }
+        bindings.putHidden(key, v)
+        return bindings.getSlot(key)
+    }
 
     override val parentContext: Context? get() = null
     override val scope: ContextScope get() = ContextScope.ROOT
@@ -36,70 +52,21 @@ internal class ContextRoot(override val engine: Engine) : Context {
     override fun toString(): String = "ROOT"
 }
 
-/** TODO(J.008): replace with the real `JsCallable`. */
-internal fun interface JsCallable {
-    fun call(context: Context, args: Array<Any?>): Any?
-
-    fun isConstructable(): Boolean = false
-}
-
-/** TODO(J.008): `JsBuiltinMethod` is a `JsFunction` (name, length, delegate) there. */
-internal class JsBuiltinMethod(
-    val name: String,
-    val length: Int,
-    val delegate: JsCallable,
-) : JsObject(), JsCallable {
-    override val isJsFunction: Boolean get() = true
-
-    override fun call(context: Context, args: Array<Any?>): Any? = delegate.call(context, args)
-}
-
-/** TODO(J.008): raw invokable (lambda-style built-ins: `parseInt`, `eval`, ...). */
-internal fun interface JsInvokable {
-    fun invoke(context: Context, args: Array<Any?>): Any?
-}
-
-/** TODO(J.008): replace with the real `JsFunction` (name, length, prototype, `call`/`apply`/`bind`). */
-internal abstract class JsFunction : JsObject(), JsCallable {
-    override val isJsFunction: Boolean get() = true
-
-    /** Function `name`; anonymous ones get the binding name on first binding (`CoreContext.declare`). */
-    var name: String? = null
-}
-
-/** TODO(J.008): accessor invocation and AST evaluation live in the interpreter. */
-internal object Interpreter {
-    /** TODO(J.008): evaluates [node] in [context]; `null` on abrupt completion (see `isStopped`). */
-    fun eval(node: Node, context: CoreContext): Any? = throw NotImplementedError("J.008: interpreter")
-
-    private val EMPTY_ARGS = arrayOf<Any?>()
-
-    /** Invokes an accessor getter with `this` bound to [thisObj]. */
-    fun invokeGetter(getter: JsCallable, thisObj: Any?, context: CoreContext): Any? {
-        val saved = context.thisObject
-        context.thisObject = thisObj
-        try {
-            return getter.call(context, EMPTY_ARGS)
-        } finally {
-            context.thisObject = saved
-        }
-    }
-
-    /** Invokes an accessor setter with `this` bound to [thisObj]. */
-    fun invokeSetter(setter: JsCallable, thisObj: Any?, value: Any?, context: CoreContext) {
-        val saved = context.thisObject
-        context.thisObject = thisObj
-        try {
-            setter.call(context, arrayOf(value))
-        } finally {
-            context.thisObject = saved
-        }
-    }
-}
-
 /** TODO(J.009): replace with the real error hierarchy (`JsError` payload, error prototypes). */
 internal class JsErrorException(val errorName: String, message: String) : RuntimeException(message) {
+
+    /** TODO(J.009): the JS-visible error object (`JsError` with the right prototype). Stub: `{name, message}`. */
+    val payload: JsObject by lazy {
+        JsObject().also {
+            it.putMember("name", errorName)
+            it.putMember("message", message ?: "")
+        }
+    }
+
     companion object {
+        /** A host throwable as a generic `Error`. */
+        fun wrap(t: Throwable): JsErrorException = JsErrorException("Error", t.message ?: (t::class.simpleName ?: "error"))
+
         fun error(message: String) = JsErrorException("Error", message)
         fun typeError(message: String) = JsErrorException("TypeError", message)
         fun rangeError(message: String) = JsErrorException("RangeError", message)
@@ -148,9 +115,41 @@ internal class Engine {
     /** TODO(J.009): this engine's built-in constructor registered as global [name]. */
     fun builtinConstructor(name: String): Any? = null
 
+    /** The root context (shared global store). */
+    val root: ContextRoot by lazy { ContextRoot(this) }
+
+    /** TODO(J.009): replace with the real `eval` (budget, evalWith, host conversion). Parses and evaluates [text]. */
+    fun eval(text: String): Any? = eval(JsParser(Source(text)).parse())
+
+    fun eval(program: Node): Any? = toJava(evalRaw(program))
+
+    /** The raw JS result (no host conversion). */
+    fun evalRaw(program: Node): Any? {
+        root.evalId++
+        val context = CoreContext(root, null, 0, program, ContextScope.GLOBAL, bindings)
+        val prev = enter(this)
+        try {
+            return Interpreter.eval(program, context)
+        } catch (e: Exception) {
+            if (e is EngineException || e is ParserException || e is FlowControlSignal) throw e
+            throw EngineException(e.message ?: (e::class.simpleName ?: "error"), e, (e as? JsErrorException)?.errorName, e.message)
+        } finally {
+            exit(prev)
+        }
+    }
+
     companion object {
-        /** TODO(J.017): JS -> host conversion of a binding value (stub: `undefined` -> `null`). */
-        fun toJava(value: Any?): Any? = if (value === JsUndefined) null else value
+        /**
+         * TODO(J.017): JS -> host conversion of a value: `undefined` -> `null`, boxed primitives
+         * unwrapped, functions wrapped so their results convert too (an existing wrapper as is).
+         */
+        fun toJava(value: Any?): Any? = when (value) {
+            JsUndefined -> null
+            is JsPrimitive -> value.jsValue
+            is JsFunctionWrapper -> value
+            is JsFunction -> JsFunctionWrapper(value)
+            else -> value
+        }
 
         /** The engine currently executing JS, `null` outside JS execution. */
         var current: Engine? = null
@@ -205,6 +204,8 @@ internal open class JsArray(val list: MutableList<Any?> = ArrayList()) : ObjectL
 
     fun resolveOwnIntrinsic(name: String): Any? {
         if (name == "length") return list.size
+        // TODO(J.011): inherited from Array.prototype
+        if (name == IterUtils.SYMBOL_ITERATOR) return ARRAY_ITERATOR
         val i = parseArrayIndex(name)
         if (i in 0 until list.size) return list[i.toInt()].takeIf { it !== HOLE }
         return null
@@ -236,6 +237,8 @@ internal open class JsArray(val list: MutableList<Any?> = ArrayList()) : ObjectL
         }
 
         fun unwrapHole(v: Any?): Any? = if (v === HOLE) JsUndefined else v
+
+        private val ARRAY_ITERATOR = JsBuiltinMethod("[Symbol.iterator]", 0, IterUtils.SYMBOL_ITERATOR_METHOD)
     }
 }
 
@@ -262,6 +265,27 @@ internal class JsBoolean(val value: Boolean) : JsObject(), JsPrimitive {
 
 /** TODO(J.010): `Object.prototype` with its built-in methods. */
 internal object JsObjectPrototype : Prototype(null)
+
+/** TODO(J.010): `Function.prototype` (`call`, `apply`, `bind`, `toString`, ...). */
+internal object JsFunctionPrototype : Prototype(JsObjectPrototype)
+
+/**
+ * TODO(J.009): replace with the real host-facing exception (source name, line, column; J.019). An
+ * uncaught JS error: [jsErrorName] / [jsMessage] are the JS-side `name` / `message`; an authored
+ * `throw` keeps its [thrownValue] and 1-based [throwLine].
+ */
+internal class EngineException(
+    message: String,
+    cause: Throwable? = null,
+    val jsErrorName: String? = null,
+    val jsMessage: String? = null,
+    val authoredThrow: Boolean = false,
+    val thrownValue: Any? = null,
+    val throwLine: Int = 0,
+) : RuntimeException(message, cause)
+
+/** True when [t] is the platform's stack-overflow error (JVM `StackOverflowError`, JS `RangeError`). */
+internal expect fun isStackOverflow(t: Throwable): Boolean
 
 /** TODO(J.013): `StringUtils.formatJson` (JSON text of a host map); used by [SimpleObject.jsToString]. */
 internal object StringUtils {

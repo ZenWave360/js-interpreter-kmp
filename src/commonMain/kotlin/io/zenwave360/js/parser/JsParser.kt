@@ -2240,6 +2240,12 @@ internal class JsParser(
          */
         fun boundNames(declarator: Node, out: MutableList<String>) = collectBindingBoundNames(declarator, out)
 
+        /** VarDeclaredNames of a function body / script (nested functions excluded), duplicates kept: runtime var hoisting. */
+        fun varDeclaredNames(body: Node, out: MutableList<String>) = collectVarNames(body, out)
+
+        /** True if a PROGRAM / function BLOCK opens with an unescaped `"use strict"` directive. */
+        fun useStrictDirective(body: Node): Boolean = hasUseStrictPrologue(body)
+
         /** Scans a PROGRAM / BLOCK's leading directive prologue for an unescaped `"use strict"` / `'use strict'`. */
         private fun hasUseStrictPrologue(body: Node): Boolean {
             for (i in 0 until body.size) {

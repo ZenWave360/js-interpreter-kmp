@@ -233,7 +233,6 @@ internal class CoreContext private constructor(
      * TDZ cell [LexicalScope] created is initialized in place (closures that captured it see the value).
      */
     fun declare(key: String, value: Any?, scope: BindScope?, initialized: Boolean) {
-        inferName(value, key)
         // frame local: analyzer invariants make the level logic below degenerate to a plain write
         val table = frameTable
         if (table != null) {
@@ -318,13 +317,19 @@ internal class CoreContext private constructor(
         // §9.1.1.1.5 SetMutableBinding: a binding in its TDZ is a ReferenceError
         if (s.scope != null && !s.initialized) throw SlotTable.tdzError(key)
         if (s.scope == BindScope.CONST) throw JsErrorException.typeError("assignment to constant: $key")
-        inferName(value, key)
+        // an immutable non-lexical binding (a named function expression's own name, a non-writable
+        // global): a silent no-op when sloppy, TypeError when strict
+        if (s.attrsExplicit && (s.attrs and Attrs.WRITABLE) == 0) {
+            if (strict) throw JsErrorException.typeError("assignment to constant: $key")
+            return
+        }
         // works wherever the slot lives (own, captured, outer, root): sibling closures see the write
         s.value = value
     }
 
     /**
-     * Frame-slot analogue of [update] after resolution: same TDZ / const checks and name inference.
+     * Frame-slot analogue of [update] after resolution: same TDZ / const checks. Function names are
+     * inferred by the interpreter at the syntactic sites only (QUIRK Q240 fixed).
      * Callers have checked the slot is not [SlotTable.UNDECLARED].
      */
     fun updateSlot(idx: Int, value: Any?) {
@@ -332,17 +337,7 @@ internal class CoreContext private constructor(
         val f = frame!!
         if (f[idx] === SlotTable.TDZ) throw SlotTable.tdzError(table.names[idx])
         if (table.kinds[idx] == SlotTable.KIND_CONST) throw JsErrorException.typeError("assignment to constant: ${table.names[idx]}")
-        inferName(value, table.names[idx])
         f[idx] = value
-    }
-
-    /**
-     * Function name inference on binding writes.
-     * QUIRK Q240 (J.008 fixes): upstream names ANY anonymous function value bound to a name (`var g = (0,
-     * function(){})`, a parameter `p`), not only anonymous function definitions (§13.15.2 NamedEvaluation).
-     */
-    private fun inferName(value: Any?, key: String) {
-        if (value is JsFunction && value.name.isNullOrEmpty()) value.name = key
     }
 
     //=== completion ===================================================================================================
