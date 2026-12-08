@@ -1,6 +1,8 @@
 // Copyright (c) 2025 Karate Labs; (c) 2026 ZenWave's Authors and Contributors. MIT, see LICENSE and NOTICE.
 package io.zenwave360.js.runtime
 
+import io.zenwave360.js.JsBudgetExceededException
+import io.zenwave360.js.JsException
 import io.zenwave360.js.parser.JsLexer
 import io.zenwave360.js.parser.JsParser
 import io.zenwave360.js.parser.Node
@@ -51,9 +53,8 @@ internal object Interpreter {
     /** True iff [body] (PROGRAM or function BLOCK) opens with a `"use strict"` directive prologue (§11.2.1). */
     fun hasUseStrictDirective(body: Node): Boolean = JsParser.useStrictDirective(body)
 
-    /** Loop-iteration safe point. TODO(J.009): step / time budget (`EngineInterruptedException`). */
-    @Suppress("UNUSED_PARAMETER")
-    private fun checkInterrupted(context: CoreContext) {}
+    /** Loop-iteration safe point: step / time budget ([io.zenwave360.js.JsBudgetExceededException]). */
+    private fun checkInterrupted(context: CoreContext) = context.root.engine.step()
 
     private fun fnArgs(fnArgs: Node): List<Node> = fnArgs.findImmediateChildren(NodeType.FN_DECL_ARG)
 
@@ -1292,10 +1293,10 @@ internal object Interpreter {
         var rawMessage = jsMessage
         if (errorName != null && !rawMessage.startsWith("$errorName:")) rawMessage = "$errorName: $rawMessage"
         val authored = context.errorAuthored
-        return EngineException(
-            node.toStringError(rawMessage), null, errorName, jsMessage,
+        return EngineException.at(
+            node.toStringError(rawMessage), null, errorName, jsMessage, node.firstToken,
             authored, if (authored) errorThrown else null, if (authored) context.errorAuthoredLine else 0,
-        )
+        ).also { it.jsValue = JsThrown(errorThrown) }
     }
 
     /** Host-safe string of a thrown non-Error value (never runs user code, never recurses into cycles). */
@@ -1349,12 +1350,12 @@ internal object Interpreter {
             return eval(node, context)
         } catch (e: Exception) {
             // already host-facing (avoid duplicate wrapping), or host flow control: as is
-            if (e is EngineException || e is FlowControlSignal || e is ParserException) throw e
+            if (e is JsException || e is FlowControlSignal || e is ParserException) throw e
             val first = node.firstToken
             // engine-origin JS errors keep their identity across the host boundary
             val jex = findJsErrorException(e)
             val jsErrorName = jex?.errorName
-            val jsMessage = jex?.message
+            val jsMessage = jex?.jsMessage
             val body = e.message?.takeIf { it.isNotEmpty() } ?: (e::class.simpleName ?: "error")
             val sb = StringBuilder()
             sb.append("js failed:\n==========\n")
@@ -1363,7 +1364,7 @@ internal object Interpreter {
             sb.append("  Code: ").append(first.lineText.trim()).append('\n')
             sb.append("  Error: ").append(body).append('\n')
             sb.append("==========")
-            throw EngineException(sb.toString(), e, jsErrorName, jsMessage)
+            throw EngineException.at(sb.toString(), e, jsErrorName, jsMessage, first)
         }
     }
 
@@ -1448,6 +1449,8 @@ internal object Interpreter {
      * cause chain, else the throwable wrapped as an `Error`.
      */
     fun buildCaughtError(e: Throwable): Any? {
+        // a JS throw that crossed a host boundary (indirect eval, a host-called function): the value itself
+        (e as? EngineException)?.jsValue?.let { return it.value }
         findJsErrorException(e)?.let { return it.payload }
         var cause = e
         while (cause is EngineException && cause.cause != null) cause = cause.cause!!
@@ -1459,8 +1462,8 @@ internal object Interpreter {
         try {
             tryValue = eval(node[1], context)
         } catch (e: RuntimeException) {
-            // host flow control is never JS-catchable. TODO(J.009): nor a budget interrupt
-            if (e is FlowControlSignal) throw e
+            // host flow control is never JS-catchable, nor a budget exhaustion
+            if (e is FlowControlSignal || e is JsBudgetExceededException) throw e
             context.stopAndThrow(buildCaughtError(e))
             tryValue = null
         }
@@ -1492,7 +1495,7 @@ internal object Interpreter {
                         try {
                             tryValue = eval(node[catchBlockAt], context)
                         } catch (e: RuntimeException) {
-                            if (finallyBlock == null || e is FlowControlSignal) throw e
+                            if (finallyBlock == null || e is FlowControlSignal || e is JsBudgetExceededException) throw e
                             pending = e
                             tryValue = null
                         }

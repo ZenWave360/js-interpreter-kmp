@@ -137,12 +137,14 @@ internal object PropertyAccess {
         // Per spec the Reference Record of a PAREN_EXPR is the inner expression's: `(a.b)()` and
         // `(a?.b)()` keep `a` as `this`.
         NodeType.PAREN_EXPR -> getCallableParenInner(node, context)
-        NodeType.FN_CALL_EXPR, NodeType.FN_TAGGED_TEMPLATE_EXPR, NodeType.FN_EXPR, NodeType.FN_ARROW_EXPR -> {
+        // QUIRK Q245 (fixed): upstream threw "is not a function" for any other callee shape before
+        // evaluating it, so `null?.()` (optional call on a literal) threw instead of short-circuiting.
+        // The callee is evaluated; a non-callable value is rejected by the caller.
+        else -> {
             val c = Interpreter.eval(node, context)
             context.callReceiver = null
             c
         }
-        else -> throw JsErrorException.notAFunction(node)
     }
 
     /** Sets a property or variable from an already evaluated [value]. */

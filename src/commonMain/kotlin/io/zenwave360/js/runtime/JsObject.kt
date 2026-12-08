@@ -334,7 +334,7 @@ internal open class JsObject(
      * Data-descriptor write for `Object.defineProperty`: bypasses `[[Set]]` checks (the caller has
      * validated extensibility and configurability). Replaces a prior accessor slot.
      */
-    fun defineOwn(name: String, value: Any?, attrs: Int) {
+    open fun defineOwn(name: String, value: Any?, attrs: Int) {
         val map = props ?: LinkedHashMap<String, PropertySlot>().also { props = it }
         val s = map[name] as? DataSlot ?: DataSlot(name).also { map[name] = it }
         s.value = value
@@ -469,7 +469,7 @@ internal open class JsObject(
      * without, they yield `null`. Values are read at yield time, and enumerability / tombstones are
      * re-checked then, so mutations by callbacks during iteration are observed.
      */
-    fun jsEntries(ctx: CoreContext?): Iterable<KeyValue> = Iterable {
+    open fun jsEntries(ctx: CoreContext?): Iterable<KeyValue> = Iterable {
         object : Iterator<KeyValue> {
             val source = orderedSlotsForIteration().iterator()
             var index = 0

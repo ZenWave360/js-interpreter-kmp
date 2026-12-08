@@ -37,7 +37,7 @@ class CoreContextTest {
         assertEquals(1, script.get("x"))
         assertSame(root, script.parentContext)
         assertNull(root.parentContext)
-        assertEquals(JsUndefined, script.thisObject)
+        assertSame(root.thisObject, script.thisObject) // globalThis (J.009)
         assertSame(root.engine, script.engine)
     }
 

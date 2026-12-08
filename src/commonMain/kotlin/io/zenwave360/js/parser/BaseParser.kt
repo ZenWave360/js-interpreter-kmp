@@ -81,6 +81,8 @@ internal abstract class BaseParser protected constructor(
         throw ParserException(
             message + "\n" + token.positionDisplay + " " + token + "\nparser state: " + this +
                 (if (hint == null) "" else "\n$hint"),
+            line = token.line + 1,
+            column = token.col + 1,
         )
     }
 
@@ -90,7 +92,7 @@ internal abstract class BaseParser protected constructor(
             _errors += SyntaxError(token, message)
             return
         }
-        throw ParserException(message + "\n" + token.positionDisplay + " " + token)
+        throw ParserException(message + "\n" + token.positionDisplay + " " + token, line = token.line + 1, column = token.col + 1)
     }
 
     protected fun error(vararg expected: NodeType) {

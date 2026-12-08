@@ -1,6 +1,7 @@
 package io.zenwave360.js.test262
 
 import io.zenwave360.js.JsEngine
+import io.zenwave360.js.JsException
 import io.zenwave360.js.testing.TestPaths
 import io.zenwave360.js.testing.fileExists
 import io.zenwave360.js.testing.platformName
@@ -28,8 +29,9 @@ class Test262Test {
         val runner = Test262Runner(
             root = TestPaths.TEST262_DIR,
             subset = subset,
-            evaluate = { JsEngine().eval(it) },
-            errorName = JsEngine::errorName,
+            // a runaway test (infinite loop) fails instead of hanging the run
+            evaluate = { JsEngine().apply { timeoutMillis = 10_000 }.eval(it) },
+            errorName = { (it as? JsException)?.jsErrorName },
         )
         val results = runner.collect(TestPaths.TEST262_FILTER).map(runner::run)
         val report = Test262Runner.report(results)

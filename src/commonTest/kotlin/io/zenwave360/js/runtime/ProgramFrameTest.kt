@@ -38,7 +38,7 @@ internal fun evalBoth(src: String): Any? {
  *
  * Upstream: karate-js/src/test/java/io/karatelabs/js/ProgramFrameTest.java. `fns.push(...)` written as an
  * index write on an object. Deferred: `s.split(',')` row of `benchmarkRowShapesComputeCorrectly` (J.013),
- * `indirectEvalConfinedNameVisibility` (global `eval`, J.010), `evalWithIsolationUnchanged` (J.009).
+ * `indirectEvalConfinedNameVisibility` and `evalWithIsolationUnchanged` ported in J.009.
  * Dropped: `asyncCallbackCapturesForceStoreAndSurviveTheLoop` (setTimeout, D38),
  * `sharedAstConcurrentFirstAnalysis` (JVM threads), `bindEventSequencesIdentical` (bind events, D38).
  */
@@ -177,5 +177,24 @@ internal class ProgramFrameTest {
         val decl = parse("let top = 1; for (let i = 0; i < 2; i++) { top += i; } top;")
         assertEquals(2, engine.eval(decl))
         assertEquals(2, engine.eval(decl))
+    }
+
+    @Test
+    fun evalWithIsolationUnchanged() {
+        withSlots(true) {
+            val engine = Engine()
+            assertEquals(6, engine.evalWith("let sum = 0; for (let i = 0; i < 4; i++) { sum += i; } sum;", HashMap()))
+            assertFalse(engine.bindingsView.containsKey("sum"), "evalWith keeps declarations out of engine bindings")
+            assertFalse(engine.bindingsView.containsKey("i"))
+        }
+    }
+
+    @Test
+    fun indirectEvalConfinedNameVisibility() {
+        val loopy = "var out = ''; for (var i = 0; i < 2; i++) { let x = i; out += eval('typeof x'); } out;"
+        assertEquals("undefinedundefined", evalFlag(loopy, true), "framed: spec-correct global-only eval scope")
+        assertEquals("numbernumber", evalFlag(loopy, false), "legacy shared-store leak-through, kill-switch behavior")
+        assertEquals("number", evalBoth("var out = ''; { let x = 1; out += eval('typeof x'); } out;"))
+        assertEquals("undefined", evalBoth("function f() { let out = ''; { let x = 1; out += eval('typeof x'); } return out; } f();"))
     }
 }

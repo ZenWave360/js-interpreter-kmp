@@ -6,4 +6,10 @@ package io.zenwave360.js.parser
  *
  * Upstream: karate-js/src/main/java/io/karatelabs/parser/ParserException.java
  */
-internal class ParserException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+internal class ParserException(
+    message: String,
+    cause: Throwable? = null,
+    /** 1-based position of the offending token, 0 when unknown. */
+    val line: Int = 0,
+    val column: Int = 0,
+) : RuntimeException(message, cause)

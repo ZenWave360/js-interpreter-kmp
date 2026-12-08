@@ -161,7 +161,7 @@ internal class JsLexer(val source: Source) {
     }
 
     private fun error(message: String, atLine: Int = line, atCol: Int = col): Nothing =
-        throw ParserException("$message at ${atLine + 1}:${atCol + 1}")
+        throw ParserException("$message at ${atLine + 1}:${atCol + 1}", line = atLine + 1, column = atCol + 1)
 
     private fun tokenError(message: String): Nothing = error(message, tokenLine, tokenCol)
 

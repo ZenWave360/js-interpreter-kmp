@@ -103,6 +103,8 @@ internal class JsFunctionNode(
 
     /** Called with a prepared call context (closure, `this`, strictness). */
     fun bindArgsAndExecute(functionContext: CoreContext, parentContext: CoreContext, args: Array<Any?>): Any? {
+        // function entry is a budget safe point (unbounded recursion under try/catch)
+        functionContext.root.engine.step()
         try {
             return executeBody(functionContext, parentContext, args)
         } catch (t: Throwable) {
