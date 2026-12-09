@@ -1,20 +1,9 @@
 name: test262 conformance
 
 # Pinned test262 subset (test262-subset.txt), strict: any FAIL or XPASS fails the job.
-# Not part of `build` (slow); runs weekly, on manual dispatch, and on pushes that touch the engine.
+# Not part of `build` (slow): on demand only (Actions > test262 conformance > Run workflow).
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 3 * * 1"
-  push:
-    branches: [develop, main]
-    paths:
-      - "src/commonMain/**"
-      - "src/jvmMain/**"
-      - "src/jsMain/**"
-      - "src/commonTest/kotlin/io/zenwave360/js/test262/**"
-      - "test262-subset.txt"
-      - "build.gradle.kts"
 
 permissions:
   contents: read

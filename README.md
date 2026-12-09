@@ -56,7 +56,7 @@ sh tools/fetch-upstream.sh           # pinned karate + test262 sources into .ups
 ./gradlew jsNodeTest --tests io.zenwave360.js.test262.Test262Test -Ptest262   # ~40 min
 ```
 
-test262 is a conformance suite against a pinned subset ([test262-subset.txt](test262-subset.txt)): out-of-scope features are `skip-*`, known gaps are `known-fail` with an open question ([docs/open-questions.md](docs/open-questions.md)). Strict: any FAIL or unexpected pass fails. JVM: 18,169 pass / 0 fail / 124 known-fail / 3,246 skipped. CI runs it in [test262.yml](.github/workflows/test262.yml), not in `build`.
+test262 is a conformance suite against a pinned subset ([test262-subset.txt](test262-subset.txt)): out-of-scope features are `skip-*`, known gaps are `known-fail` with an open question ([docs/open-questions.md](docs/open-questions.md)). Strict: any FAIL or unexpected pass fails. JVM: 18,169 pass / 0 fail / 124 known-fail / 3,246 skipped. CI: on demand via [test262.yml](.github/workflows/test262.yml), not in `build`.
 
 Porting docs: [decisions](docs/decisions.md), [manifest](docs/port-manifest.md), [upstream quirks fixed](docs/upstream-quirks.md).
 
