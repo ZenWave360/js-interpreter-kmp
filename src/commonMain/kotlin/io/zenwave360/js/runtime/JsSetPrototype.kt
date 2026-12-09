@@ -39,7 +39,7 @@ internal object JsSetPrototype : Prototype(JsObjectPrototype) {
         def("entries", 0) { c, _ -> JsSetIterator(thisSet(c, "entries").table, JsTableIterator.ENTRIES) }
         installAccessor(
             "size",
-            JsBuiltinMethod("get size", 0, JsCallable { c, _ -> thisSet(c, "size").table.size }),
+            JsCallable { c, _ -> thisSet(c, "size").table.size },
             null,
             Attrs.CONFIGURABLE,
         )

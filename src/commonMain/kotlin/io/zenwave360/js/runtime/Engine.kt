@@ -20,8 +20,9 @@ internal expect fun setCurrentEngine(engine: Engine?)
 
 /**
  * A JS realm: one global store (user bindings, hidden lazy built-ins, host root bindings), its
- * [ContextRoot] / `globalThis`, the per-engine overlay of user properties on the shared built-in
- * prototypes, and the step / time budget. Single-threaded; separate engines may run in parallel.
+ * [ContextRoot] / `globalThis`, its own built-in objects (constructors, globals, the per-engine
+ * function / accessor / object members of the shared immutable prototype templates, [intrinsic]) and
+ * overlay of user properties on those prototypes, and the step / time budget. Single-threaded; separate engines may run in parallel.
  *
  * Upstream: karate-js/src/main/java/io/karatelabs/js/Engine.java. Dropped: the async scope, JS lock,
  * poisoning and drain timeout (async/Promise out, D38), debugger / listener / Java-bridge hooks (D38),
@@ -45,6 +46,9 @@ internal class Engine {
     val joinStack = ArrayList<Any>()
 
     private var protoUserProps: LinkedHashMap<Prototype, LinkedHashMap<String, PropertySlot>>? = null
+
+    /** This engine's materialized built-in members, keyed by their immutable install-time ref (identity). */
+    private var intrinsics: IdentityMap<Any>? = null
 
     /** Parse a leading anonymous `function(){}` as an expression (see [JsParser.leadingFunctionExpression]). */
     var leadingFunctionExpression: Boolean = false
@@ -87,6 +91,18 @@ internal class Engine {
             all[proto] = map
         }
         return map
+    }
+
+    /**
+     * This engine's instance of the built-in member described by [ref] (an immutable, engine-shared
+     * recipe), created by [create] on first use: built-in objects are never shared across engines.
+     */
+    fun intrinsic(ref: Any, create: () -> Any): Any {
+        val map = intrinsics ?: IdentityMap<Any>().also { intrinsics = it }
+        map.get(ref)?.let { return it }
+        val v = create()
+        map.put(ref, v)
+        return v
     }
 
     /** This engine's built-in constructor registered as global [name] (stable identity). */

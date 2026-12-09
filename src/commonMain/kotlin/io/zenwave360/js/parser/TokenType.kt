@@ -128,8 +128,9 @@ internal enum class TokenType(val keyword: Boolean = false) {
 
     /**
      * Whether a `/` after this token starts a regex literal (true) or is division (false); null = unchanged.
-     * `}` allows a regex (J.014): it usually closes a block or function declaration, `x = {} / 2` is the rarity.
-     * The closing [BACKTICK] of a template is handled by [JsLexer] (always false).
+     * Context-free default: [JsLexer] decides `}` / `)` from its context stack (`}` of a block allows a regex,
+     * of an object literal it does not; `)` of an `if` / `while` / `for` head allows one), keywords after `.`
+     * and the closing [BACKTICK] of a template (always false). [AsiHint] reads `false` as "ends an operand".
      */
     val regexAllowed: Boolean?
         get() = when (this) {

@@ -39,12 +39,6 @@ private const val MAX_STRING_LENGTH = 1 shl 29
  */
 internal object JsStringPrototype : Prototype(JsObjectPrototype) {
 
-    private val trimStartFn = JsBuiltinMethod("trimStart", 0, guard { c, _ -> trim(thisStr(c, "trimStart"), true, false) })
-    private val trimEndFn = JsBuiltinMethod("trimEnd", 0, guard { c, _ -> trim(thisStr(c, "trimEnd"), false, true) })
-    private val iteratorFn = JsBuiltinMethod("[Symbol.iterator]", 0, guard { c, _ ->
-        IterUtils.toIteratorObject(IterUtils.stringIterator(thisStr(c, "[Symbol.iterator]")))
-    })
-
     init {
         def("at", 1, ::at)
         def("charAt", 1, ::charAt)
@@ -79,11 +73,13 @@ internal object JsStringPrototype : Prototype(JsObjectPrototype) {
         def("toWellFormed", 0, ::toWellFormed)
         def("trim", 0) { c, _ -> trim(thisStr(c, "trim"), true, true) }
         def("valueOf", 0) { c, _ -> thisStringValue(c, "valueOf") }
-        install("trimStart", trimStartFn)
-        install("trimLeft", trimStartFn)
-        install("trimEnd", trimEndFn)
-        install("trimRight", trimEndFn)
-        install(IterUtils.SYMBOL_ITERATOR, iteratorFn)
+        install("trimStart", 0, guard { c, _ -> trim(thisStr(c, "trimStart"), true, false) })
+        installAlias("trimLeft", "trimStart")
+        install("trimEnd", 0, guard { c, _ -> trim(thisStr(c, "trimEnd"), false, true) })
+        installAlias("trimRight", "trimEnd")
+        install(IterUtils.SYMBOL_ITERATOR, "[Symbol.iterator]", 0, guard { c, _ ->
+            IterUtils.toIteratorObject(IterUtils.stringIterator(thisStr(c, "[Symbol.iterator]")))
+        })
         // Annex B.2.2 HTML methods
         html("anchor", "a", "name")
         html("big", "big", null)

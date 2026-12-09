@@ -488,6 +488,46 @@ class JsLexerTest {
         )
     }
 
+    /** Kind of the first `/`-started token of [src]: [REGEX], [SLASH] or [SLASH_EQ]. */
+    private fun slashKind(src: String): TokenType =
+        JsLexer.tokenize(src).first { it.type == REGEX || it.type == SLASH || it.type == SLASH_EQ }.type
+
+    @Test
+    fun `slash after closing brace depends on the brace (Q524)`() {
+        // object literal / function or class expression / placeholder: division
+        for (src in listOf(
+            "x = {} / 2", "({}) / 2", "x = {a: 1} / 2", "f({} / 2)", "[{} / 2]", "x = a ? {} / 2 : 1",
+            "x = a ? b : {} / 2", "x = {a: {b: 1} / 2}", "a = function(){} / 2", "a = function f(){ if (x) {} } / 2",
+            "a = (function(){}) / 2", "x = class {} / 2", "return {} / 2", "x = {} /= 2", "o = {f() {}} / 2",
+            "x = {a: function(){}} / 2",
+        )) assertTrue(slashKind(src) != REGEX, src)
+        // block / function or class declaration / statement head: regex
+        for (src in listOf(
+            "{} /re/.test(s)", "if (x) {} /re/.test(s)", "if (x) {} else {} /re/", "function f(){}\n/a/.test(s)",
+            "function f(){ return {} } /a/", "while (x) {} /a/", "for (;;) {} /a/", "try {} finally {} /a/",
+            "l: {} /a/", "switch (x) { case 1: {} /a/ }", "x = () => { {} /a/ }", "do {} while (x) /a/",
+            "if (x) /re/.test(s)", "while (x) /a/", "class A {}\n/a/", "return\n{} /a/", "var f = 1; {} /a/",
+            "x = function(){ {} /a/ }",
+        )) assertEquals(REGEX, slashKind(src), src)
+    }
+
+    @Test
+    fun `template placeholder brace and keyword property names (Q524)`() {
+        // `}` closing `${` resumes template text: `/b/` is text
+        assertEquals(listOf(BACKTICK, DOLLAR_L_CURLY, IDENT, R_CURLY, T_STRING, BACKTICK, EOF), primary("`\${a}/b/`"))
+        assertEquals(SLASH, slashKind("x = `\${ {a: 1}.a }` / 2"))
+        assertEquals(REGEX, slashKind("x = `\${ (() => { {} /a/ })() }`"))
+        // a keyword after `.` is a property name: an operand
+        assertEquals(SLASH, slashKind("a.return / 2"))
+        assertEquals(SLASH, slashKind("a?.default /2"))
+        assertEquals(SLASH, slashKind("a.if(x) / 2"))
+        assertEquals(SLASH, slashKind("x = a.function / 2"))
+        // `)` of a grouping / call stays division
+        assertEquals(SLASH, slashKind("(a) / 2"))
+        assertEquals(SLASH, slashKind("f(x) / 2"))
+        assertEquals(SLASH, slashKind("if ((a) / 2) {}"))
+    }
+
     // ========== templates ==========
 
     @Test

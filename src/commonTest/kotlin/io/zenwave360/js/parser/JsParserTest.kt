@@ -971,5 +971,14 @@ class JsParserTest {
         }
     }
 
-
+    @Test
+    fun `regex or division after closing brace and paren (Q524)`() {
+        for (src in listOf(
+            "x = {} / 2", "({}) / 2", "a = function(){} / 2", "x = `\${a}/b/`", "if (x) {} /re/.test(s)",
+            "{}\n/re/.test(s)", "function f(){}\n/a/.test(s)", "if (x) /re/.test(s)", "x = a ? {} / 2 : {a: 1} / 2",
+            "x = {a: {b: 1} / 2}", "a.return / 2",
+        )) parses(src)
+        error("x = {} /re/")
+        error("a = function(){} /re/")
+    }
 }

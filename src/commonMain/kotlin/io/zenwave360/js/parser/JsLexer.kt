@@ -79,8 +79,12 @@ import io.zenwave360.js.parser.TokenType.WS_LF
  * [tokenize] returns the primary tokens with preceding comments attached. Lexical early errors throw
  * [ParserException].
  *
- * Regex-vs-division is decided from the previous token ([TokenType.regexAllowed]); template literals use a
- * state stack (template text / placeholder, nested `{}` inside placeholders).
+ * Regex-vs-division is decided from the previous token ([TokenType.regexAllowed]) plus a syntactic context
+ * stack for tokens whose role depends on the goal symbol ([updateContext]): a `}` closing a block or a
+ * function / class declaration allows a regex, one closing an object literal, a function / class expression
+ * or a template placeholder does not; a `)` closing an `if` / `while` / `for` head allows one; a keyword
+ * after `.` is a property name. Template literals use a state stack (template text / placeholder, nested
+ * `{}` inside placeholders).
  *
  * Upstream: karate-js/src/main/java/io/karatelabs/parser/JsLexer.java + BaseLexer.java (merged: BaseLexer only
  * served the dropped Gherkin lexer). Deviations to match ECMAScript: QUIRK Q200–Q203 (fixed).
@@ -103,6 +107,26 @@ internal class JsLexer(val source: Source) {
     private var regexAllowed = true
     private var closedTemplate = false
 
+    /** Syntactic role of an open `{` / `(` / `${`, or of a pending `function` / `class` (see [updateContext]). */
+    private enum class Kind { BLOCK, OBJECT, PLACEHOLDER, PAREN_STAT, PAREN_EXPR, FN_STAT, FN_EXPR, CLASS_STAT, CLASS_EXPR }
+
+    private class Ctx(val kind: Kind) {
+        /** Pending `?` of conditional expressions at this level (a `:` matching one is no label / property colon). */
+        var ternaries = 0
+    }
+
+    /** Context stack; the bottom [Kind.BLOCK] is the script body and is never popped. */
+    private val contexts = ArrayList<Ctx>().apply { add(Ctx(Kind.BLOCK)) }
+
+    /** Previous primary token kind (a keyword after `.` / `?.` as [IDENT]); `null` at the start. */
+    private var prevType: TokenType? = null
+
+    /** The previous primary token was a `:` closing a conditional expression's `?`. */
+    private var prevTernaryColon = false
+
+    /** Line on which the previous primary token ended. */
+    private var prevEndLine = 0
+
     private enum class State { INITIAL, TEMPLATE, PLACEHOLDER }
 
     private val states = ArrayList<State>().apply { add(State.INITIAL) }
@@ -116,9 +140,100 @@ internal class JsLexer(val source: Source) {
         tokenCol = col
         closedTemplate = false
         val type = scanToken()
-        // QUIRK Q201 (fixed): a closed template is an operand, so a following `/` divides
-        regexAllowed = if (closedTemplate) false else type.regexAllowed ?: regexAllowed
+        if (type.primary) updateContext(type)
         return Token(buffer, type, tokenStart, tokenLine, tokenCol, pos - tokenStart)
+    }
+
+    // ---------- regex-vs-division context ----------
+
+    private val top: Ctx get() = contexts.last()
+
+    private fun push(kind: Kind) {
+        contexts.add(Ctx(kind))
+    }
+
+    private fun pop(): Ctx = if (contexts.size > 1) contexts.removeAt(contexts.size - 1) else top
+
+    /**
+     * Updates [regexAllowed] and the context stack after the primary token [scanned].
+     *
+     * QUIRK Q524 (fixed): upstream decided from the previous token alone, so a `/` after `}` or `)` was
+     * always division (a regex statement after a block, a function declaration or `if (x)` failed to
+     * parse); a context-free `}` rule mis-lexes either that or `x = {} / 2`.
+     */
+    private fun updateContext(scanned: TokenType) {
+        val prev = prevType
+        // a keyword after `.` / `?.` is a property name: an operand, never a statement keyword
+        val type = if (scanned.keyword && (prev == TokenType.DOT || prev == TokenType.QUES_DOT)) IDENT else scanned
+        val newline = tokenLine > prevEndLine
+        var ternaryColon = false
+        // QUIRK Q201 (fixed): a closed template is an operand, so a following `/` divides
+        var allowed: Boolean? = if (closedTemplate) false else type.regexAllowed
+        when (type) {
+            L_CURLY -> {
+                val k = top.kind
+                push(if (k == Kind.CLASS_STAT || k == Kind.CLASS_EXPR || braceIsBlock(prev, newline)) Kind.BLOCK else Kind.OBJECT)
+            }
+            DOLLAR_L_CURLY -> push(Kind.PLACEHOLDER)
+            R_CURLY -> allowed = when (pop().kind) {
+                Kind.BLOCK -> when (top.kind) {
+                    Kind.FN_EXPR, Kind.CLASS_EXPR -> {
+                        pop()
+                        false
+                    }
+                    Kind.FN_STAT, Kind.CLASS_STAT -> {
+                        pop()
+                        true
+                    }
+                    else -> true
+                }
+                else -> false
+            }
+            L_PAREN -> push(
+                if (prev == TokenType.IF || prev == TokenType.WHILE || prev == TokenType.FOR) Kind.PAREN_STAT else Kind.PAREN_EXPR,
+            )
+            R_PAREN -> {
+                val k = top.kind
+                if (k == Kind.PAREN_STAT || k == Kind.PAREN_EXPR) pop()
+                allowed = k == Kind.PAREN_STAT
+            }
+            TokenType.FUNCTION -> push(if (startsExpression(prev, newline)) Kind.FN_EXPR else Kind.FN_STAT)
+            TokenType.CLASS -> push(if (startsExpression(prev, newline)) Kind.CLASS_EXPR else Kind.CLASS_STAT)
+            QUES -> top.ternaries++
+            COLON -> if (top.ternaries > 0) {
+                top.ternaries--
+                ternaryColon = true
+            }
+            else -> {}
+        }
+        regexAllowed = allowed ?: regexAllowed
+        prevType = type
+        prevTernaryColon = ternaryColon
+        prevEndLine = line
+    }
+
+    /** A `{` after [prev] opens a block / function body (true) or an object literal / pattern (false). */
+    private fun braceIsBlock(prev: TokenType?, newline: Boolean): Boolean = when (prev) {
+        null, SEMI, R_CURLY, R_PAREN, TokenType.ELSE, TokenType.DO, TokenType.TRY, TokenType.CATCH,
+        TokenType.FINALLY, EQ_GT,
+        -> true
+        COLON -> !prevTernaryColon && top.kind == Kind.BLOCK // label / case vs property value / `? :`
+        L_CURLY -> top.kind == Kind.BLOCK
+        TokenType.RETURN -> newline // ASI: `return` then a block
+        TokenType.VAR, TokenType.LET, TokenType.CONST -> false // destructuring pattern
+        else -> !regexAllowed // after an operand: ASI then a block; in expression position: an object literal
+    }
+
+    /** A `function` / `class` keyword after [prev] starts an expression (true) or a declaration (false). */
+    private fun startsExpression(prev: TokenType?, newline: Boolean): Boolean {
+        if (!regexAllowed) return false
+        return when (prev) {
+            null, SEMI, R_CURLY, R_PAREN, TokenType.ELSE, TokenType.DO -> false
+            TokenType.RETURN -> !newline
+            COLON -> prevTernaryColon || top.kind != Kind.BLOCK
+            L_CURLY -> top.kind != Kind.BLOCK
+            else -> true
+        }
     }
 
     // ---------- state ----------

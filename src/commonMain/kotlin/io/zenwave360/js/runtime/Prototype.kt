@@ -2,44 +2,45 @@
 package io.zenwave360.js.runtime
 
 /**
- * Base class for built-in prototype objects. Two-tier storage:
+ * Base class for built-in prototype objects. The singleton is an immutable template shared by all
+ * engines; every mutable part lives per [Engine]:
  *  - [builtins]: install-time members set by the subclass constructor via [install] /
- *    [installAccessor] / [installConstructor]; never mutated afterwards.
+ *    [installAccessor] / [installConstructor] / [installObject]; never mutated afterwards. Function
+ *    objects, accessor slots and object members are stored as immutable refs (name, length, Kotlin
+ *    body) and materialized once per engine ([Engine.intrinsic]).
  *  - per-[Engine] user props ([userProps]): user writes (`Array.prototype.foo = ...`), kept on the
  *    current engine so one engine's prototype pollution is invisible to others. They win over
  *    [builtins]; a tombstoned slot shadows a deleted built-in.
  *
- * Method identity (`Foo.prototype.bar === Foo.prototype.bar`) holds because each lookup returns the
- * same lazily wrapped [JsBuiltinMethod].
+ * Method identity (`Foo.prototype.bar === Foo.prototype.bar`) holds per engine. Outside any engine
+ * (host inspection) reads materialize fresh, uncached objects and writes are rejected: no mutable
+ * state is shared between engines or threads.
+ *
+ * QUIRK Q532 (fixed): upstream cached the lazily created built-in method objects on the shared
+ * singleton prototypes (plus a process-global "any user props" flag and an engineless overlay), so
+ * mutating a built-in function object (`delete RegExp.prototype.exec.length`) leaked to every engine,
+ * and engines on different threads shared mutable objects unsynchronized.
  *
  * Upstream: karate-js/src/main/java/io/karatelabs/js/Prototype.java. Deviations: no thread-local
- * engine / `volatile` flags (common code; see the `Engine` stub, J.009), lazy wrappers use
- * `lazy` instead of hand-rolled double-checked locking.
+ * engine / `volatile` flags (common code; see the `Engine` stub, J.009).
  */
 internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
 
-    /** Install-time built-in members: [LazyRef], [ConstructorRef], [AccessorSlot] or plain values. */
+    /** Install-time built-in members: [MethodRef], [AccessorRef], [ObjectRef], [ConstructorRef] or immutable values. */
     private val builtins = LinkedHashMap<String, Any?>()
-
-    /** Engineless fallback for user-prop writes issued outside any JS execution. */
-    private var orphanUserProps: LinkedHashMap<String, PropertySlot>? = null
 
     override val prototype: ObjectLike? get() = parent
 
-    /** The current engine's user-property overlay for this prototype, `null` when none. */
-    private fun userProps(): LinkedHashMap<String, PropertySlot>? {
-        if (!anyUserProps) return null
-        val engine = Engine.current
-        if (engine != null) return engine.protoUserProps(this, false)
-        return orphanUserProps
-    }
+    /** The engine (realm) a member access runs in. */
+    private fun realm(ctx: CoreContext?): Engine? = Engine.current ?: ctx?.engine
 
-    /** Same as [userProps] but creates the overlay on demand. */
-    private fun userPropsForWrite(): LinkedHashMap<String, PropertySlot> {
-        anyUserProps = true
-        val engine = Engine.current
-        if (engine != null) return engine.protoUserProps(this, true)!!
-        return orphanUserProps ?: LinkedHashMap<String, PropertySlot>().also { orphanUserProps = it }
+    /** [engine]'s user-property overlay for this prototype, `null` when none. */
+    private fun userProps(engine: Engine?): LinkedHashMap<String, PropertySlot>? = engine?.protoUserProps(this, false)
+
+    /** Same as [userProps] but creates the overlay on demand; a write needs an engine. */
+    private fun userPropsForWrite(engine: Engine?): LinkedHashMap<String, PropertySlot> {
+        checkNotNull(engine) { "built-in prototype $this modified outside a JS engine" }
+        return engine.protoUserProps(this, true)!!
     }
 
     override fun putMember(name: String, value: Any?) = putMember(name, value, null, false)
@@ -49,7 +50,9 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
      * attributes (user-defined or built-in) and replacing accessors instead of running the setter.
      */
     override fun putMember(name: String, value: Any?, ctx: CoreContext?, strict: Boolean) {
-        val existing = userProps()?.get(name)?.takeIf { !it.tombstoned }
+        val engine = realm(ctx)
+        val user = userProps(engine)
+        val existing = user?.get(name)?.takeIf { !it.tombstoned }
         if (existing is AccessorSlot) {
             existing.write(this, value, ctx, strict)
             return
@@ -60,18 +63,18 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
         }
         if (existing == null) {
             val builtin = builtins[name]
-            if (builtin is AccessorSlot) {
-                builtin.write(this, value, ctx, strict)
+            if (builtin is AccessorRef) {
+                builtin.resolve(engine).write(this, value, ctx, strict)
                 return
             }
-            val userSlot = userProps()?.get(name)
+            val userSlot = user?.get(name)
             if (userSlot == null && builtins.containsKey(name) && (defaultAttrs(name) and Attrs.WRITABLE) == 0) {
                 if (strict) JsObject.failReadOnly(name)
                 return
             }
         }
-        val props = userPropsForWrite()
-        if (isCanonicalNumericKey(name)) markNumericPolluted()
+        val props = userPropsForWrite(engine)
+        if (isCanonicalNumericKey(name)) engine!!.numericPropPolluted = true
         val slot = props[name]
         if (slot is DataSlot) {
             slot.value = value
@@ -82,7 +85,8 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
     }
 
     override fun removeMember(name: String) {
-        val userProps = userProps()
+        val engine = Engine.current
+        val userProps = userProps(engine)
         val existing = userProps?.get(name)
         if (existing != null && existing.tombstoned) return
         val inUser = existing != null
@@ -97,7 +101,7 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
             } else {
                 val ts = DataSlot(name)
                 ts.tombstoned = true
-                userPropsForWrite()[name] = ts
+                userPropsForWrite(engine)[name] = ts
             }
         } else {
             userProps!!.remove(name)
@@ -105,7 +109,7 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
     }
 
     override fun toMap(): Map<String, Any?> {
-        val userProps = userProps()
+        val userProps = userProps(Engine.current)
         if (userProps == null || userProps.isEmpty()) return emptyMap()
         val keys = ArrayList<String>(userProps.size)
         for (s in userProps.values) if (!s.tombstoned) keys.add(s.name)
@@ -115,43 +119,50 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
     }
 
     final override fun getMember(name: String): Any? {
-        val s = userProps()?.get(name)
+        val engine = Engine.current
+        val s = userProps(engine)?.get(name)
         if (s != null) {
             if (s.tombstoned) return parent?.getMember(name)
             return (s as? DataSlot)?.value
         }
-        resolveBuiltin(name, null)?.let { return it }
+        val b = builtins[name]
+        if (b is AccessorRef) return null // raw read: accessors yield null (ObjectLike contract)
+        if (b != null) return resolveBuiltin(b, engine)
         return parent?.getMember(name)
     }
 
     override fun getMember(name: String, receiver: Any?, ctx: CoreContext?): Any? {
-        val s = userProps()?.get(name)
+        val engine = realm(ctx)
+        val s = userProps(engine)?.get(name)
         if (s != null) {
             if (s.tombstoned) return parent?.getMember(name, receiver, ctx)
             return s.read(receiver, ctx)
         }
-        val builtin = resolveBuiltin(name, ctx)
+        val b = builtins[name]
         // Built-in accessor: getter sees the user receiver.
-        if (builtin is AccessorSlot) return builtin.read(receiver, ctx)
-        if (builtin != null) return builtin
+        if (b is AccessorRef) return b.resolve(engine).read(receiver, ctx)
+        if (b != null) return resolveBuiltin(b, engine)
         return parent?.getMember(name, receiver, ctx)
     }
 
-    private fun resolveBuiltin(name: String, ctx: CoreContext?): Any? =
-        when (val result = builtins[name]) {
-            is LazyRef -> result.resolve()
-            // Constructor instances are per engine: resolve on every access, never cache.
-            is ConstructorRef -> (ctx?.engine ?: Engine.current)?.builtinConstructor(result.globalName)
-            else -> result
-        }
+    /** [engine]'s object for install-time member [b] (fresh and uncached without an engine). */
+    private fun resolveBuiltin(b: Any, engine: Engine?): Any? = when (b) {
+        is MethodRef -> b.resolve(engine)
+        is ObjectRef -> if (engine == null) b.factory() else engine.intrinsic(b, b.factory)
+        is AccessorRef -> b.resolve(engine)
+        // Constructor instances are per engine: resolve on every access, never cache.
+        is ConstructorRef -> engine?.builtinConstructor(b.globalName)
+        else -> b
+    }
 
     /**
      * Data-descriptor write into the per-engine user props, keeping [attrs] (the
      * `Object.defineProperty` seam: [putMember] carries no attributes).
      */
     fun defineOwn(name: String, value: Any?, attrs: Int) {
-        val props = userPropsForWrite()
-        if (isCanonicalNumericKey(name)) markNumericPolluted()
+        val engine = Engine.current
+        val props = userPropsForWrite(engine)
+        if (isCanonicalNumericKey(name)) engine!!.numericPropPolluted = true
         val s = props[name] as? DataSlot ?: DataSlot(name).also { props[name] = it }
         s.value = value
         s.attrs = attrs
@@ -160,8 +171,9 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
 
     /** Accessor-descriptor write into the per-engine user props. */
     fun defineOwnAccessor(name: String, getter: JsCallable?, setter: JsCallable?, attrs: Int) {
-        val props = userPropsForWrite()
-        if (isCanonicalNumericKey(name)) markNumericPolluted()
+        val engine = Engine.current
+        val props = userPropsForWrite(engine)
+        if (isCanonicalNumericKey(name)) engine!!.numericPropPolluted = true
         val s = props[name] as? AccessorSlot ?: AccessorSlot(name).also { props[name] = it }
         s.getter = getter
         s.setter = setter
@@ -174,19 +186,20 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
      * absent or tombstoned. Same shape as [JsObject.getOwnSlot].
      */
     fun getOwnSlot(name: String): PropertySlot? {
-        val s = userProps()?.get(name)
+        val engine = Engine.current
+        val s = userProps(engine)?.get(name)
         if (s != null) return if (s.tombstoned) null else s
-        return builtins[name] as? AccessorSlot
+        return (builtins[name] as? AccessorRef)?.resolve(engine)
     }
 
-    /** Installs a built-in method; the [JsBuiltinMethod] wrapper is allocated on first access. */
+    /** Installs a built-in method; its [JsBuiltinMethod] is created per engine on first access. */
     protected fun install(name: String, length: Int, delegate: JsCallable) {
-        builtins[name] = LazyRef { JsBuiltinMethod(name, length, delegate) }
+        builtins[name] = MethodRef(name, length, delegate)
     }
 
     /** [install] under [key] with a distinct function `name` (well-known symbol methods: `@@match` named `[Symbol.match]`). */
     protected fun install(key: String, functionName: String, length: Int, delegate: JsCallable) {
-        builtins[key] = LazyRef { JsBuiltinMethod(functionName, length, delegate) }
+        builtins[key] = MethodRef(functionName, length, delegate)
     }
 
     /** Installs [name] as the same function object as the already installed [existing] (`toGMTString` = `toUTCString`). */
@@ -194,18 +207,34 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
         builtins[name] = builtins[existing]
     }
 
-    /** Installs a built-in data member. For `constructor` back-references use [installConstructor]. */
+    /**
+     * Installs an immutable built-in data member (string, number, boolean). Functions use [install]
+     * with a body, objects [installObject] (per-engine instances), `constructor` back-references
+     * [installConstructor].
+     */
     protected fun install(name: String, value: Any?) {
+        require(value == null || value is String || value is Number || value is Boolean) {
+            "mutable built-in member '$name' must be created per engine"
+        }
         builtins[name] = value
     }
 
-    /** Installs a built-in accessor descriptor (e.g. `RegExp.prototype.source`, `Map.prototype.size`). */
+    /** Installs a built-in object member created once per engine by [factory] (`Array.prototype[@@unscopables]`). */
+    protected fun installObject(name: String, factory: () -> JsObject) {
+        builtins[name] = ObjectRef(factory)
+    }
+
+    /**
+     * Installs a built-in accessor descriptor (e.g. `RegExp.prototype.source`, `Map.prototype.size`):
+     * [getter] / [setter] become per-engine functions named `get <name>` / `set <name>`.
+     */
     protected fun installAccessor(name: String, getter: JsCallable?, setter: JsCallable?, attrs: Int) {
-        val s = AccessorSlot(name)
-        s.getter = getter
-        s.setter = setter
-        s.attrs = attrs
-        builtins[name] = s
+        builtins[name] = AccessorRef(
+            name,
+            getter?.let { MethodRef("get $name", 0, it) },
+            setter?.let { MethodRef("set $name", 1, it) },
+            attrs,
+        )
     }
 
     /** Installs the `constructor` back-reference to the built-in registered as [globalName] in each engine. */
@@ -218,10 +247,10 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
      * [defaultAttrs].
      */
     fun getOwnAttrs(name: String): Int {
-        val s = userProps()?.get(name)
+        val s = userProps(Engine.current)?.get(name)
         if (s != null && !s.tombstoned) return s.attrs
         val builtin = builtins[name]
-        if (builtin is AccessorSlot) return builtin.attrs
+        if (builtin is AccessorRef) return builtin.attrs
         return defaultAttrs(name)
     }
 
@@ -230,7 +259,7 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
 
     /** True iff [name] is own on this prototype (user-added or built-in); does not walk the chain. */
     override fun isOwnProperty(name: String): Boolean {
-        val s = userProps()?.get(name)
+        val s = userProps(Engine.current)?.get(name)
         if (s != null) return !s.tombstoned
         return builtins.containsKey(name)
     }
@@ -240,44 +269,45 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
      * plus user-added props (`Object.getOwnPropertyNames` seam; [toMap] only lists user props).
      */
     fun ownKeys(): List<String> {
-        val user = userProps()
+        val user = userProps(Engine.current)
         val keys = ArrayList<String>(builtins.size + (user?.size ?: 0))
         for (k in builtins.keys) if (user?.get(k)?.tombstoned != true) keys.add(k)
         if (user != null) for (s in user.values) if (!s.tombstoned && !builtins.containsKey(s.name)) keys.add(s.name)
         return orderedOwnKeys(keys)
     }
 
-    /** Lazily resolved built-in; caches its own resolution so [builtins] never mutates. */
-    private class LazyRef(supplier: () -> Any?) {
-        private val value by lazy(supplier)
-        fun resolve(): Any? = value
+    /** Immutable recipe of a built-in method; its function object is created once per engine. */
+    private class MethodRef(val name: String, val length: Int, val delegate: JsCallable) {
+        fun create(): JsBuiltinMethod = JsBuiltinMethod(name, length, delegate)
+
+        fun resolve(engine: Engine?): JsBuiltinMethod =
+            if (engine == null) create() else engine.intrinsic(this, ::create) as JsBuiltinMethod
     }
+
+    /** Immutable recipe of a built-in accessor; its slot and getter / setter functions are per engine. */
+    private class AccessorRef(val name: String, val getter: MethodRef?, val setter: MethodRef?, val attrs: Int) {
+        private fun create(engine: Engine?): AccessorSlot {
+            val s = AccessorSlot(name, getter?.resolve(engine), setter?.resolve(engine))
+            s.attrs = attrs
+            return s
+        }
+
+        fun resolve(engine: Engine?): AccessorSlot =
+            if (engine == null) create(null) else engine.intrinsic(this) { create(engine) } as AccessorSlot
+    }
+
+    /** A built-in object member, created once per engine. */
+    private class ObjectRef(val factory: () -> JsObject)
 
     /** Marker for the `constructor` cross-reference, resolved per engine. */
     private class ConstructorRef(val globalName: String)
 
     companion object {
         /**
-         * Monotonic fast-path flag: false until any engine installs a user property on any built-in
-         * prototype, so lookups skip overlay resolution in the common case.
-         */
-        private var anyUserProps = false
-
-        private var orphanNumericPropPolluted = false
-
-        /**
          * True iff user code installed a canonical numeric key on a built-in prototype in the
-         * current engine session; lets array iteration helpers skip the HasProperty proto-walk.
+         * current engine; lets array iteration helpers skip the HasProperty proto-walk.
          */
-        fun isNumericPropPolluted(): Boolean {
-            if (orphanNumericPropPolluted) return true
-            return Engine.current?.numericPropPolluted == true
-        }
-
-        private fun markNumericPolluted() {
-            val engine = Engine.current
-            if (engine != null) engine.numericPropPolluted = true else orphanNumericPropPolluted = true
-        }
+        fun isNumericPropPolluted(): Boolean = Engine.current?.numericPropPolluted == true
 
         /** Canonical decimal integer of up to 10 digits (`"0"`, not `"01"`, `"+1"`, `"-1"`, `"1.0"`). */
         private fun isCanonicalNumericKey(name: String): Boolean {

@@ -40,8 +40,8 @@ internal object JsRegexPrototype : Prototype(JsObjectPrototype) {
         flag("unicode") { it.unicode }
         flag("unicodeSets") { false }
         flag("sticky") { it.sticky }
-        installAccessor("flags", getter("flags") { c, _ -> guard { flagsOf(thisObj(c, "flags"), c) } }, null, Attrs.CONFIGURABLE)
-        installAccessor("source", getter("source") { c, _ ->
+        installAccessor("flags", JsCallable { c, _ -> guard { flagsOf(thisObj(c, "flags"), c) } }, null, Attrs.CONFIGURABLE)
+        installAccessor("source", JsCallable { c, _ ->
             when (val t = c.thisObject) {
                 is JsRegex -> RegExpOps.escapeSource(t.originalSource)
                 JsRegexPrototype -> "(?:)"
@@ -70,10 +70,8 @@ internal object JsRegexPrototype : Prototype(JsObjectPrototype) {
         JsUndefined
     }
 
-    private fun getter(name: String, body: JsCallable): JsBuiltinMethod = JsBuiltinMethod("get $name", 0, body)
-
     private fun flag(name: String, pick: (RegexFlags) -> Boolean) {
-        installAccessor(name, getter(name) { c, _ ->
+        installAccessor(name, JsCallable { c, _ ->
             when (val t = c.thisObject) {
                 is JsRegex -> pick(t.program.flags)
                 JsRegexPrototype -> JsUndefined

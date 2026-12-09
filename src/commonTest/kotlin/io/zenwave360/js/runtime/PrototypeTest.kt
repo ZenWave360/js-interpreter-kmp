@@ -28,15 +28,42 @@ class PrototypeTest {
     @Test
     fun `builtins and identity`() {
         val p = Proto()
-        val m = p.getMember("method")
-        assertTrue(m is JsBuiltinMethod)
-        assertSame(m, p.getMember("method"))
-        assertEquals("method", m.name)
-        assertEquals(2, m.length)
-        assertEquals("proto", p.getMember("name"))
-        assertNull(p.getMember("missing"))
-        assertTrue(p.isOwnProperty("method"))
-        assertEquals(Attrs.WRITABLE or Attrs.CONFIGURABLE, p.getOwnAttrs("method"))
+        val prev = Engine.enter(Engine())
+        try {
+            val m = p.getMember("method")
+            assertTrue(m is JsBuiltinMethod)
+            assertSame(m, p.getMember("method"))
+            assertEquals("method", m.name)
+            assertEquals(2, m.length)
+            assertEquals("proto", p.getMember("name"))
+            assertNull(p.getMember("missing"))
+            assertTrue(p.isOwnProperty("method"))
+            assertEquals(Attrs.WRITABLE or Attrs.CONFIGURABLE, p.getOwnAttrs("method"))
+        } finally {
+            Engine.exit(prev)
+        }
+    }
+
+    @Test
+    fun `builtin function objects are per engine (Q532)`() {
+        val p = Proto()
+        val e1 = Engine()
+        val e2 = Engine()
+        val prev = Engine.enter(e1)
+        try {
+            val m1 = p.getMember("method")
+            val g1 = (p.getOwnSlot("size") as AccessorSlot).getter
+            Engine.enter(e2)
+            val m2 = p.getMember("method")
+            assertTrue(m1 !== m2)
+            assertTrue(g1 !== (p.getOwnSlot("size") as AccessorSlot).getter)
+            assertSame(m2, p.getMember("method"))
+        } finally {
+            Engine.exit(prev)
+        }
+        // outside any engine: fresh objects, writes rejected
+        assertTrue(p.getMember("method") !== p.getMember("method"))
+        assertFailsWith<IllegalStateException> { p.putMember("x", 1) }
     }
 
     @Test

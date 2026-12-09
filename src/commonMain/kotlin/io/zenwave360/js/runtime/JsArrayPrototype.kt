@@ -188,8 +188,6 @@ internal object JsArrayPrototype : Prototype(JsObjectPrototype) {
     /** The shared `values` / `@@iterator` function body. */
     val VALUES: JsCallable = JsCallable { context, _ -> iteratorObject(context, 0) }
 
-    private val valuesFn: JsBuiltinMethod by lazy { JsBuiltinMethod("values", 0, VALUES) }
-
     init {
         def("at", 1, ::at)
         def("concat", 1, ::concat)
@@ -228,14 +226,16 @@ internal object JsArrayPrototype : Prototype(JsObjectPrototype) {
         def("toString", 0, ::toStringMethod)
         def("unshift", 1, ::unshift)
         def("with", 2, ::withMethod)
-        install("values", valuesFn)
-        install(IterUtils.SYMBOL_ITERATOR, valuesFn)
-        val unscopables = JsObject(null, null)
-        for (n in listOf(
-            "at", "copyWithin", "entries", "fill", "find", "findIndex", "findLast", "findLastIndex", "flat",
-            "flatMap", "includes", "keys", "toReversed", "toSorted", "toSpliced", "values",
-        )) unscopables.defineOwn(n, true, Attrs.DEFAULT)
-        install("@@unscopables", unscopables)
+        install("values", 0, VALUES)
+        installAlias(IterUtils.SYMBOL_ITERATOR, "values")
+        installObject("@@unscopables") {
+            val unscopables = JsObject(null, null)
+            for (n in listOf(
+                "at", "copyWithin", "entries", "fill", "find", "findIndex", "findLast", "findLastIndex", "flat",
+                "flatMap", "includes", "keys", "toReversed", "toSorted", "toSpliced", "values",
+            )) unscopables.defineOwn(n, true, Attrs.DEFAULT)
+            unscopables
+        }
         install("length", 0)
         installConstructor("Array")
     }

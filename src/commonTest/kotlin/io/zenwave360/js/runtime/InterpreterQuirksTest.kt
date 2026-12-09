@@ -80,4 +80,15 @@ internal class InterpreterQuirksTest : EvalSupport() {
         assertEquals("RangeError", eval("function f() { return f() } try { f() } catch (e) { e.name }"))
         assertFailsWith<EngineException> { eval("function f() { return f() } f()") }
     }
+
+    @Test
+    fun q524RegexOrDivisionAfterClosingBrace() {
+        assertEquals(Double.NaN, eval("var x = {} / 2; x"))
+        assertEquals(Double.NaN, eval("var a = function(){} / 2; a"))
+        assertEquals(true, eval("var s = 'abc', r = false; if (s) {} /b/.test(s)"))
+        assertEquals(true, eval("var s = 'abc'; function f(){}\n/b/.test(s)"))
+        assertEquals(true, eval("var s = 'abc'; if (s) /b/.test(s)"))
+        assertEquals("x/b/", eval("var a = 'x'; `${'$'}{a}/b/`"))
+        assertEquals(2, eval("var o = {return: 4}; o.return / 2"))
+    }
 }

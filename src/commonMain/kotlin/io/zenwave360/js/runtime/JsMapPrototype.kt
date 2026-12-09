@@ -37,7 +37,7 @@ internal object JsMapPrototype : Prototype(JsObjectPrototype) {
         installAlias("@@iterator", "entries")
         installAccessor(
             "size",
-            JsBuiltinMethod("get size", 0, JsCallable { c, _ -> thisMap(c, "size").table.size }),
+            JsCallable { c, _ -> thisMap(c, "size").table.size },
             null,
             Attrs.CONFIGURABLE,
         )
