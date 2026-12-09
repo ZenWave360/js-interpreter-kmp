@@ -1,0 +1,77 @@
+name: test262 conformance
+
+# Pinned test262 subset (test262-subset.txt), strict: any FAIL or XPASS fails the job.
+# Not part of `build` (slow); runs weekly, on manual dispatch, and on pushes that touch the engine.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
+  push:
+    branches: [develop, main]
+    paths:
+      - "src/commonMain/**"
+      - "src/jvmMain/**"
+      - "src/jsMain/**"
+      - "src/commonTest/kotlin/io/zenwave360/js/test262/**"
+      - "test262-subset.txt"
+      - "build.gradle.kts"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test262-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test262:
+    name: test262 (${{ matrix.platform }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: jvm
+            task: jvmTest
+          - platform: js
+            task: jsNodeTest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: gradle/actions/wrapper-validation@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          java-version: "17"
+          distribution: temurin
+          cache: gradle
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "18"
+
+      # Same pin as tools/fetch-upstream.sh (test262 only; karate sources are not needed to run it).
+      - name: Fetch pinned test262
+        run: |
+          set -eu
+          sha=d5e73fc8d2c663554fb72e2380a8c2bc1a318a33
+          dir=.upstream/test262
+          git clone -q --filter=blob:none --no-checkout --sparse https://github.com/tc39/test262.git "$dir"
+          git -C "$dir" sparse-checkout set harness test/language test/built-ins
+          git -C "$dir" fetch -q --depth 1 origin "$sha"
+          git -C "$dir" -c advice.detachedHead=false checkout -q "$sha"
+
+      - name: Run test262 subset
+        run: |
+          chmod +x gradlew
+          ./gradlew ${{ matrix.task }} --tests io.zenwave360.js.test262.Test262Test -Ptest262
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test262-${{ matrix.platform }}
+          path: build/test262/
