@@ -6,6 +6,9 @@ package io.zenwave360.js.runtime
 /** True when [t] is the platform's stack-overflow error (JVM `StackOverflowError`, JS `RangeError`). */
 internal expect fun isStackOverflow(t: Throwable): Boolean
 
+/** True where a class first initialized during a stack overflow stays unusable (JVM): [RuntimeWarmup] runs there. */
+internal expect val classInitCanFailOnOverflow: Boolean
+
 /**
  * JSON text of a host value (maps, lists, engine objects): compact or two-space pretty; a cycle renders
  * as `"[Circular]"`, functions and `undefined` are omitted from objects (`null` in arrays and at the root).

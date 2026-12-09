@@ -22,7 +22,9 @@ class StackOverflowFirstErrorTest {
             val call = engineClass.getMethod("call", String::class.java, Array<Any?>::class.java)
 
             val e1 = engineClass.getConstructor().newInstance()
-            eval.invoke(e1, "function rec(n) { return rec(n + 1); }")
+            // 0 = no call-depth limit: a real platform stack overflow
+            engineClass.getMethod("setMaxCallDepth", Int::class.javaPrimitiveType).invoke(e1, 0)
+            eval.invoke(e1, "function rec(n) { return [n].map(function (x) { return JSON.stringify({ toJSON: function () { return rec(x + 1); } }); })[0]; }")
             assertEquals("RangeError", jsErrorName(loader) { call.invoke(e1, "rec", arrayOf<Any?>(1)) })
 
             val e2 = engineClass.getConstructor().newInstance()

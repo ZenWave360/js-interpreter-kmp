@@ -44,6 +44,19 @@ public class JsEngine {
             engine.maxSteps = value
         }
 
+    /**
+     * Max nested JS function calls, callbacks from built-ins (`map`, `sort`, getters, `toJSON`) included;
+     * past it a JS `RangeError` ("Maximum call stack size exceeded"), catchable by the script, identical on
+     * every platform. Default 100; 0 = only the platform stack. Raise it only together with a bigger thread
+     * stack (JVM: run the engine on `Thread(null, task, "js", stackSize)`), see README.
+     */
+    public var maxCallDepth: Int
+        get() = engine.maxCallDepth
+        set(value) {
+            require(value >= 0) { "maxCallDepth must be >= 0" }
+            engine.maxCallDepth = value
+        }
+
     /** Wall-clock budget per [eval] in milliseconds; 0 (default) = unlimited. */
     public var timeoutMillis: Long
         get() = engine.timeoutMillis

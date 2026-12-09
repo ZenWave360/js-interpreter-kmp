@@ -35,7 +35,7 @@ Source of truth for J.017 (host bridge + public API) and J.019 (script-helper co
 AST, tokens, slot tables, property slots, prototypes, builtin classes.
 
 ## Implementation notes (J.017, J.019)
-- Implemented: `JsEngine` (`eval`, `call`, `callHelper`, `functionNames`, `get`/`put`/`remove`, `maxSteps`, `timeoutMillis`, `logger`), `JsHostFunction`, `JsFunctionHandle`, `JsLogger`, `JsException`, `JsBudgetExceededException`. Bridge defaults: OQ102.
+- Implemented: `JsEngine` (`eval`, `call`, `callHelper`, `functionNames`, `get`/`put`/`remove`, `maxSteps`, `timeoutMillis`, `maxCallDepth`, `logger`), `JsHostFunction`, `JsFunctionHandle`, `JsLogger`, `JsException`, `JsBudgetExceededException`. Bridge defaults: OQ102.
 - Script helpers: `callHelper(name, ...params, options)` applies the "Return" rule above (strings, booleans, numbers as is; `undefined`/`null` → `null`; anything else → JS `String()`); `call` keeps structured results (views, handles). `functionNames()` lists `_private` functions too: the adapter filters. `options` is a host `Map` built by the adapter (`hash`, `data.root`, `name`).
 - Errors: runtime errors, authored `throw`s (line + column), syntax errors and budget exhaustion (innermost running statement) carry `sourceName`/`line`/`column`. Inline `{{{{js}}}}` blocks: prefix the block with the newlines before it in the `.hbs` to get template line numbers.
 - Budget: fresh per outermost `eval` / `call` / `callHelper` (not per render); a runaway helper leaves the engine usable.

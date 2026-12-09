@@ -19,6 +19,7 @@ dependencies { implementation("io.zenwave360.js:js-interpreter-kmp:0.1.0-SNAPSHO
 val engine = JsEngine()
 engine.maxSteps = 100_000                 // loop iterations + calls per eval/call (0 = unlimited)
 engine.timeoutMillis = 2_000              // wall clock per eval/call (0 = unlimited)
+engine.maxCallDepth = 100                 // nested JS calls, default 100 (0 = platform stack only)
 engine.logger = JsLogger { println(it) }  // enables console.*
 
 engine.put("model", mapOf("name" to "Order", "items" to listOf("a", "b")))
@@ -36,6 +37,13 @@ Java: same API (`new JsEngine()`, `setMaxSteps`, `eval`, `call`, `callHelper` wi
 - **JS → host**: `undefined`/`null` → `null`; integral numbers → `Int`/`Long`, else `Double`; arrays/objects/Map/Set → read-only views (compared by identity: copy them before `equals`); functions → `JsFunctionHandle`; Date → epoch millis.
 - **Errors**: always `JsException` (`jsErrorName`, `jsMessage`, `sourceName`, `line`, `column`, `cause`). `JsBudgetExceededException` when a budget runs out; the engine stays usable.
 - **Threads**: one engine = one thread; separate engines can run in parallel.
+- **Recursion**: past `maxCallDepth` nested JS calls (callbacks from `map`, `sort`, getters, `toJSON` included) scripts get a catchable `RangeError: Maximum call stack size exceeded`, the same on JVM and Node. The default 100 stays below what a 512 KB thread stack holds. For deeper recursion raise it together with the stack, on a thread you own:
+
+  ```kotlin
+  Thread(null, { engine.maxCallDepth = 2_000; engine.callHelper("walk", model) }, "js", 64L * 1024 * 1024).apply { start(); join() }
+  ```
+
+  On the JVM the first engine warms the runtime up (~1 s once per JVM), so even a real stack overflow (`maxCallDepth = 0`) stays a `RangeError` and never breaks later engines.
 
 Full API: [docs/api.md](docs/api.md). Template-helper contract (ZenWave SDK, handlebars-kmp): [docs/host-contract.md](docs/host-contract.md).
 

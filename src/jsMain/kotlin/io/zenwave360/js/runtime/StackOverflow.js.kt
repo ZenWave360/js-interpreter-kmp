@@ -10,3 +10,6 @@ internal actual fun isStackOverflow(t: Throwable): Boolean {
     return (name == "RangeError" || name == "InternalError") &&
         (message.contains("call stack") || message.contains("too much recursion"))
 }
+
+/** Kotlin/JS: no class initialization that an overflow could poison. */
+internal actual val classInitCanFailOnOverflow: Boolean = false

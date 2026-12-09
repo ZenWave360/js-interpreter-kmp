@@ -32,7 +32,7 @@ internal expect fun setCurrentEngine(engine: Engine?)
 internal class Engine {
 
     init {
-        ErrorClassesWarmup.ensure()
+        RuntimeWarmup.ensure()
     }
 
     /** Single global store, shared with [root] (hidden entries: lazy built-ins, [putRootBinding]). */
@@ -62,6 +62,22 @@ internal class Engine {
 
     /** Wall-clock budget per outermost eval in milliseconds; 0 = unlimited. */
     var timeoutMillis: Long = 0
+
+    /** Max nested JS function calls (incl. callbacks from built-ins); 0 = unlimited (platform stack only). */
+    var maxCallDepth: Int = DEFAULT_MAX_CALL_DEPTH
+
+    /** Current nesting of JS function calls. */
+    private var callDepth = 0
+
+    /** Enters a JS function call; deterministic `RangeError` past [maxCallDepth] (same on every platform). */
+    fun enterCall() {
+        if (maxCallDepth > 0 && callDepth >= maxCallDepth) throw JsErrorException.rangeError("Maximum call stack size exceeded")
+        callDepth++
+    }
+
+    fun exitCall() {
+        callDepth--
+    }
 
     /** Local time zone for `Date` (`null` = system default); injectable for deterministic tests (J.015). */
     var dateZone: TimeZone? = null
@@ -131,6 +147,7 @@ internal class Engine {
     /** Runs [block] as an eval: the outermost one starts a fresh budget and establishes [current]. */
     fun <T> budgeted(block: () -> T): T {
         if (evalDepth == 0) {
+            callDepth = 0
             steps = 0
             deadline = if (timeoutMillis > 0) TimeSource.Monotonic.markNow() + timeoutMillis.milliseconds else null
         }
@@ -314,20 +331,7 @@ internal class Engine {
 }
 
 /**
- * Initializes the error-path classes once, at engine creation and on a shallow stack. On the JVM a
- * class first initialized while handling a stack overflow can fail its static init
- * (`ExceptionInInitializerError`) and then stays unusable for the whole JVM (`NoClassDefFoundError`
- * on every later JS error).
+ * Default [Engine.maxCallDepth]. Measured worst case (callbacks through `replace`/`toJSON`/`sort`) before a
+ * real stack overflow: ~250 nested calls on a 1 MB JVM thread stack, ~96 on 512 KB (OQ112).
  */
-internal object ErrorClassesWarmup {
-    init {
-        val range = JsErrorException.rangeError("warmup")
-        val uninit = JsErrorException.uninitialized("warmup")
-        isStackOverflow(range)
-        EngineException.at(range.message ?: "", range, range.errorName, range.jsMessage, null as Node?)
-        uninit.errorName
-        JsErrorException.wrap(IllegalStateException("warmup")).jsMessage
-    }
-
-    fun ensure() = Unit
-}
+internal const val DEFAULT_MAX_CALL_DEPTH = 100

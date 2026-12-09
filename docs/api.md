@@ -7,6 +7,7 @@ public class JsEngine {
     public constructor()
     public var maxSteps: Long            // >= 0, 0 = unlimited; per outermost eval/call
     public var timeoutMillis: Long       // >= 0, 0 = unlimited
+    public var maxCallDepth: Int         // >= 0, default 100, 0 = platform stack only; RangeError past it
     public var logger: JsLogger?         // null = no `console` global
     @JvmOverloads public fun eval(source: String, sourceName: String = "<eval>"): Any?
     public fun call(name: String, vararg args: Any?): Any?
