@@ -5,6 +5,7 @@ import io.zenwave360.js.JsException
 import io.zenwave360.js.testing.TestPaths
 import io.zenwave360.js.testing.fileExists
 import io.zenwave360.js.testing.platformName
+import kotlinx.datetime.TimeZone
 import io.zenwave360.js.testing.readTextFile
 import io.zenwave360.js.testing.writeTextFile
 import kotlin.test.Test
@@ -30,8 +31,14 @@ class Test262Test {
         val runner = Test262Runner(
             root = TestPaths.TEST262_DIR,
             subset = subset,
-            // a runaway test fails instead of hanging the run; `slow` tests (exhaustive loops) get 120 s
-            evaluate = { src, slow -> JsEngine().apply { timeoutMillis = if (slow) 120_000 else 10_000 }.eval(src) },
+            // a runaway test fails instead of hanging the run; `slow` tests (exhaustive loops) get 120 s.
+            // Local time zone fixed to UTC: Date tests assume a constant offset (host zones with LMT break them).
+            evaluate = { src, slow ->
+                JsEngine().apply {
+                    timeoutMillis = if (slow) 120_000 else 10_000
+                    engine.dateZone = TimeZone.UTC
+                }.eval(src)
+            },
             errorName = { (it as? JsException)?.jsErrorName },
             errorMessage = { (it as? JsException)?.jsMessage ?: it.message },
             platform = platformName,

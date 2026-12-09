@@ -37,7 +37,7 @@ internal class Test262Runner(
             if (filter.isNotEmpty() && !dir.startsWith(filter) && !filter.startsWith(dir)) continue
             walk(dir, out)
         }
-        return out.filter { it.startsWith(filter) && subset.pathSkip(it) == null }
+        return out.filter { it.startsWith(filter) && subset.pathSkip(it, platform) == null }
     }
 
     private fun walk(rel: String, out: MutableList<String>) {

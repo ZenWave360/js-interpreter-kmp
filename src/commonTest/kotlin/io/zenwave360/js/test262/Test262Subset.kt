@@ -19,9 +19,13 @@ internal class Test262Subset(
     /** `known-fail@<platform>`: (glob, platform, reason). */
     private val platformKnownFails: List<Triple<Regex, String, String>> = emptyList(),
     private val slowPaths: List<Regex> = emptyList(),
+    /** `skip-path@<platform>`: (glob, platform, reason). */
+    private val platformSkipPaths: List<Triple<Regex, String, String>> = emptyList(),
 ) {
-    /** Reason [path] is out of the subset by its path, or null. */
-    fun pathSkip(path: String): String? = skipPaths.firstOrNull { it.first.matches(path) }?.second
+    /** Reason [path] is out of the subset by its path (on [platform]), or null. */
+    fun pathSkip(path: String, platform: String = ""): String? =
+        skipPaths.firstOrNull { it.first.matches(path) }?.second
+            ?: platformSkipPaths.firstOrNull { it.second == platform && it.first.matches(path) }?.third
 
     /** Reason a test with [meta] is out of the subset by its frontmatter (flags, features, includes), or null. */
     fun metadataSkip(meta: Test262Metadata): String? =
@@ -62,6 +66,7 @@ internal class Test262Subset(
             val globals = mutableMapOf<String, String>()
             val platformKnown = mutableListOf<Triple<Regex, String, String>>()
             val slow = mutableListOf<Regex>()
+            val platformSkip = mutableListOf<Triple<Regex, String, String>>()
             text.lineSequence().forEachIndexed { index, raw ->
                 val line = raw.substringBefore('#').trim()
                 if (line.isEmpty()) return@forEachIndexed
@@ -83,11 +88,13 @@ internal class Test262Subset(
                     "slow" -> slow += globToRegex(value)
                     else -> if (kind.startsWith("known-fail@")) {
                         platformKnown += Triple(globToRegex(value), kind.substringAfter('@'), reason)
+                    } else if (kind.startsWith("skip-path@")) {
+                        platformSkip += Triple(globToRegex(value), kind.substringAfter('@'), reason)
                     } else { throw IllegalArgumentException("test262 subset line ${index + 1}: unknown rule '$kind'")
                     }
                 }
             }
-            return Test262Subset(dirs, paths, features, flags, includes, unsupported, known, globals, platformKnown, slow)
+            return Test262Subset(dirs, paths, features, flags, includes, unsupported, known, globals, platformKnown, slow, platformSkip)
         }
 
         /** `**` = any characters (also `/`), `*` = any characters within one path segment. */

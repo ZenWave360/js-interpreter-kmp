@@ -34,7 +34,7 @@ import kotlin.jvm.JvmOverloads
  */
 public class JsEngine {
 
-    private val engine = Engine()
+    internal val engine = Engine()
 
     /** Loop iterations + function calls allowed per [eval]; 0 (default) = unlimited. */
     public var maxSteps: Long
