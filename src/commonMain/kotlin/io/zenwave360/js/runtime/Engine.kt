@@ -31,6 +31,10 @@ internal expect fun setCurrentEngine(engine: Engine?)
  */
 internal class Engine {
 
+    init {
+        ErrorClassesWarmup.ensure()
+    }
+
     /** Single global store, shared with [root] (hidden entries: lazy built-ins, [putRootBinding]). */
     val bindings: BindingsStore = BindingsStore()
 
@@ -307,4 +311,23 @@ internal class Engine {
 
         fun exit(prev: Engine?) = setCurrentEngine(prev)
     }
+}
+
+/**
+ * Initializes the error-path classes once, at engine creation and on a shallow stack. On the JVM a
+ * class first initialized while handling a stack overflow can fail its static init
+ * (`ExceptionInInitializerError`) and then stays unusable for the whole JVM (`NoClassDefFoundError`
+ * on every later JS error).
+ */
+internal object ErrorClassesWarmup {
+    init {
+        val range = JsErrorException.rangeError("warmup")
+        val uninit = JsErrorException.uninitialized("warmup")
+        isStackOverflow(range)
+        EngineException.at(range.message ?: "", range, range.errorName, range.jsMessage, null as Node?)
+        uninit.errorName
+        JsErrorException.wrap(IllegalStateException("warmup")).jsMessage
+    }
+
+    fun ensure() = Unit
 }
