@@ -42,6 +42,23 @@ internal object JsObjectPrototype : Prototype(null) {
         install("__lookupGetter__", 1, JsCallable { c, a -> lookupAccessor(c, a, true) })
         install("__lookupSetter__", 1, JsCallable { c, a -> lookupAccessor(c, a, false) })
         installConstructor("Object")
+        // QUIRK Q546 (fixed): Annex B.2.2.1 `Object.prototype.__proto__` is an accessor (upstream: a
+        // hidden special case of property access, invisible to getOwnPropertyDescriptor)
+        installAccessor("__proto__", JsCallable { c, _ ->
+            (OwnProps.toObject(c.thisObject) as? ObjectLike)?.prototype
+        }, JsCallable { c, a ->
+            val o = c.thisObject
+            Terms.requireObjectCoercible(o, "Object.prototype.__proto__")
+            val proto = if (a.isEmpty()) JsUndefined else a[0]
+            if ((proto == null || proto is ObjectLike) && o is ObjectLike) {
+                if (o is JsObject || o is JsArray) {
+                    o.putMember("__proto__", proto) // checked: non-extensible, cyclic -> TypeError
+                } else if (o.prototype !== proto) {
+                    throw JsErrorException.typeError("Cannot set prototype of this object")
+                }
+            }
+            JsUndefined
+        }, Attrs.CONFIGURABLE)
     }
 
     override fun toString(): String = "Object.prototype"
@@ -51,13 +68,14 @@ internal object JsObjectPrototype : Prototype(null) {
         o === JsUndefined -> "Undefined"
         o is JsArray || o is List<*> -> "Array"
         o is JsError -> "Error"
+        o is JsArguments -> "Arguments"
         o is JsRegex -> "RegExp"
         o is JsDate -> "Date"
         o is JsSymbol -> "Symbol"
         o is JsBoolean || o is Boolean || o === JsBooleanPrototype -> "Boolean"
         o is JsString || o is String || o === JsStringPrototype -> "String"
         o is JsNumber || o is Number || o === JsNumberPrototype -> "Number"
-        o is JsFunction -> "Function"
+        o is JsFunction || o === JsFunctionPrototype -> "Function"
         o is JsObject && o.isJsFunction -> "Function"
         o !is ObjectLike && o is JsCallable -> "Function"
         else -> "Object"
@@ -81,6 +99,7 @@ internal object JsObjectPrototype : Prototype(null) {
     private fun isPrototypeOf(context: Context, args: Array<Any?>): Any? {
         val target = arg(args, 0) as? ObjectLike ?: return false
         val self = context.thisObject
+        Terms.requireObjectCoercible(self, "Object.prototype.isPrototypeOf") // §20.1.3.3 step 2: ToObject(this)
         if (self !is ObjectLike) return false
         var cur = target.prototype
         while (cur != null) {

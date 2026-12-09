@@ -2,6 +2,7 @@
 package io.zenwave360.js.runtime
 
 import io.zenwave360.js.parser.Node
+import io.zenwave360.js.parser.NodeType
 import io.zenwave360.js.parser.ParserException
 
 /**
@@ -66,6 +67,9 @@ internal class ContextRoot(override val engine: Engine) : Context {
     /** True if [key] is bound or a built-in [initGlobal] can produce. No side effects. */
     fun hasKey(key: String): Boolean = bindings.hasMember(key) || key in GLOBAL_NAMES
 
+    /** True if [key] names a built-in global (deleting it must tombstone, not remove). */
+    fun isBuiltinGlobal(key: String): Boolean = key in GLOBAL_NAMES
+
     fun builtinConstructor(name: String): JsFunction? {
         val map = builtinConstructors ?: HashMap<String, JsFunction>().also { builtinConstructors = it }
         map[name]?.let { return it }
@@ -92,6 +96,8 @@ internal class ContextRoot(override val engine: Engine) : Context {
             else -> return null
         }
         map[name] = c
+        // QUIRK Q537 (fixed): a NativeError constructor's [[Prototype]] is %Error% (§20.5.6.2)
+        if (c is JsErrorConstructor && name != "Error") c.prototype = builtinConstructor("Error")
         return c
     }
 
@@ -108,7 +114,7 @@ internal class ContextRoot(override val engine: Engine) : Context {
         "decodeURIComponent" -> uriFunction("decodeURIComponent", UriCodec::decodeUriComponent)
         "encodeURI" -> uriFunction("encodeURI", UriCodec::encodeUri)
         "decodeURI" -> uriFunction("decodeURI", UriCodec::decodeUri)
-        "eval" -> JsBuiltinMethod("eval", 1) { _, args -> indirectEval(args) }
+        "eval" -> JsBuiltinMethod("eval", 1) { c, args -> indirectEval(c, args) }
         "Math" -> JsMath()
         "JSON" -> JsJson()
         in CONSTRUCTORS -> builtinConstructor(key)
@@ -119,11 +125,16 @@ internal class ContextRoot(override val engine: Engine) : Context {
      * Indirect eval (§19.2.1.1 with the global realm): a non-string argument is returned as is; the
      * source runs in the global scope; a parse failure is a catchable `SyntaxError`.
      */
-    private fun indirectEval(args: Array<Any?>): Any? {
+    private fun indirectEval(context: Context, args: Array<Any?>): Any? {
         val src = args.firstOrNull() ?: return if (args.isEmpty()) JsUndefined else null
         if (src !is String) return src
+        // a direct call (`eval(src)`) from strict code runs strict eval code (§19.2.1.1); the direct-eval
+        // scope (the caller's locals) is not modelled: names resolve against the global environment
+        val cc = context as? CoreContext
+        val callee = cc?.node
+        val direct = callee != null && callee.type == NodeType.REF_EXPR && callee.text == "eval"
         try {
-            return engine.evalRaw(src)
+            return engine.evalRaw(src, strict = direct && cc?.parent?.strict == true)
         } catch (pe: ParserException) {
             throw JsErrorException.syntaxError(pe.message ?: "syntax error")
         }

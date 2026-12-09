@@ -91,7 +91,8 @@ internal class JsGlobalThis(private val root: ContextRoot) : JsObject() {
             if (strict) failNotConfigurable(name)
             return
         }
-        if (root.hasKey(name)) b.tombstone(name) else b.remove(name)
+        // a deleted user global is gone (an implicit global stayed as a null tombstone: `typeof` "object")
+        if (root.isBuiltinGlobal(name)) b.tombstone(name) else b.remove(name)
     }
 
     /**

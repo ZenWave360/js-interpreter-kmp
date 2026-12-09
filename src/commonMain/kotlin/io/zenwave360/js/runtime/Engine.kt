@@ -160,11 +160,19 @@ internal class Engine {
     fun evalWith(program: Node, vars: Map<String, Any?>?): Any? = evalInternal(program, vars)
 
     /** The raw JS completion value (no host conversion); also the back end of indirect `eval`. */
-    fun evalRaw(text: String): Any? {
-        val program = parse(Source(text))
+    fun evalRaw(text: String, strict: Boolean = false): Any? {
+        val program = JsParser(Source(text), initialStrict = strict).parse()
         return budgeted {
-            val context = CoreContext(root, null, 0, program, ContextScope.GLOBAL, bindings)
-            Interpreter.eval(program, context)
+            val context = if (strict || Interpreter.hasUseStrictDirective(program)) {
+                // QUIRK Q553 (fixed): strict eval code (own directive, or a direct eval from strict code)
+                // gets its own variable environment: declarations do not reach the global (§19.2.1.1
+                // step 16); upstream ran every eval as sloppy global code
+                val parent = CoreContext(root, null, -1, Node(NodeType.ROOT), ContextScope.GLOBAL, bindings)
+                CoreContext(root, parent, 0, program, ContextScope.GLOBAL, BindingsStore()).also { it.strict = true }
+            } else {
+                CoreContext(root, null, 0, program, ContextScope.GLOBAL, bindings)
+            }
+            Interpreter.evalProgram(program, context, hostCompletion = false)
         }
     }
 

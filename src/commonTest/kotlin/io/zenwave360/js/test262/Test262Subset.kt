@@ -13,6 +13,12 @@ internal class Test262Subset(
     private val skipFeatures: Map<String, String>,
     private val skipFlags: Map<String, String>,
     private val skipIncludes: Map<String, String>,
+    private val unsupported: List<Pair<String, String>> = emptyList(),
+    private val knownFails: List<Pair<Regex, String>> = emptyList(),
+    private val missingGlobals: Map<String, String> = emptyMap(),
+    /** `known-fail@<platform>`: (glob, platform, reason). */
+    private val platformKnownFails: List<Triple<Regex, String, String>> = emptyList(),
+    private val slowPaths: List<Regex> = emptyList(),
 ) {
     /** Reason [path] is out of the subset by its path, or null. */
     fun pathSkip(path: String): String? = skipPaths.firstOrNull { it.first.matches(path) }?.second
@@ -23,6 +29,27 @@ internal class Test262Subset(
             ?: meta.features.firstNotNullOfOrNull { skipFeatures[it]?.let { r -> "feature $it: $r" } }
             ?: meta.includes.firstNotNullOfOrNull { skipIncludes[it]?.let { r -> "include $it: $r" } }
 
+    /**
+     * Reason a SyntaxError with [message] means the test uses syntax the engine rejects by design
+     * (`skip-unsupported`, D38), or null.
+     */
+    fun unsupportedSkip(message: String): String? = unsupported.firstOrNull { message.contains(it.first) }?.second
+
+    /**
+     * Reason a ReferenceError with [message] (`<name> is not defined`) means the test needs an out-of-scope
+     * global (`skip-missing-global`, D38) without declaring its feature, or null.
+     */
+    fun missingGlobalSkip(message: String): String? =
+        missingGlobals[message.substringBefore(" is not defined", "").trim()]
+
+    /** Reason [path] is an expected failure (`known-fail`), or null. */
+    fun knownFail(path: String, platform: String = ""): String? =
+        knownFails.firstOrNull { it.first.matches(path) }?.second
+            ?: platformKnownFails.firstOrNull { it.second == platform && it.first.matches(path) }?.third
+
+    /** True if [path] is listed `slow` (runs with the larger per-test time budget). */
+    fun isSlow(path: String): Boolean = slowPaths.any { it.matches(path) }
+
     companion object {
         fun parse(text: String): Test262Subset {
             val dirs = mutableListOf<String>()
@@ -30,6 +57,11 @@ internal class Test262Subset(
             val features = mutableMapOf<String, String>()
             val flags = mutableMapOf<String, String>()
             val includes = mutableMapOf<String, String>()
+            val unsupported = mutableListOf<Pair<String, String>>()
+            val known = mutableListOf<Pair<Regex, String>>()
+            val globals = mutableMapOf<String, String>()
+            val platformKnown = mutableListOf<Triple<Regex, String, String>>()
+            val slow = mutableListOf<Regex>()
             text.lineSequence().forEachIndexed { index, raw ->
                 val line = raw.substringBefore('#').trim()
                 if (line.isEmpty()) return@forEachIndexed
@@ -45,10 +77,17 @@ internal class Test262Subset(
                     "skip-feature" -> features[value] = reason
                     "skip-flag" -> flags[value] = reason
                     "skip-include" -> includes[value] = reason
-                    else -> throw IllegalArgumentException("test262 subset line ${index + 1}: unknown rule '$kind'")
+                    "skip-unsupported" -> unsupported += value to reason
+                    "known-fail" -> known += globToRegex(value) to reason
+                    "skip-missing-global" -> globals[value] = reason
+                    "slow" -> slow += globToRegex(value)
+                    else -> if (kind.startsWith("known-fail@")) {
+                        platformKnown += Triple(globToRegex(value), kind.substringAfter('@'), reason)
+                    } else { throw IllegalArgumentException("test262 subset line ${index + 1}: unknown rule '$kind'")
+                    }
                 }
             }
-            return Test262Subset(dirs, paths, features, flags, includes)
+            return Test262Subset(dirs, paths, features, flags, includes, unsupported, known, globals, platformKnown, slow)
         }
 
         /** `**` = any characters (also `/`), `*` = any characters within one path segment. */

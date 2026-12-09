@@ -7,6 +7,15 @@
 #   skip-feature <name>    drop tests whose frontmatter `features` has <name>
 #   skip-flag <name>       drop tests whose frontmatter `flags` has <name>
 #   skip-include <file>    drop tests whose frontmatter `includes` has <file>
+#   skip-unsupported <msg> SKIP a test that fails with a SyntaxError whose message contains <msg>: syntax the
+#                          engine rejects by design (D38) in a test not tagged with its feature. A negative
+#                          test expecting a SyntaxError still PASSes (the program is rejected either way).
+#   known-fail <glob>      expected FAIL (in scope, not fixed yet): reported KNOWN; a PASS is XPASS (stale
+#                          entry). Each group cites its OQ / quirk. `-Ptest262.strict` (default) fails on
+#                          any FAIL or XPASS.
+#   known-fail@<platform>  same, only on `jvm` or `js` (platform library differences).
+#   slow <glob>            runs with a 120 s per-test budget instead of 10 s (exhaustive loops; Kotlin/JS is
+#                          several times slower than the JVM on them).
 # Every skip-* needs a reason. Base = upstream karate-js-test262/etc/expectations.yaml (marked "upstream"),
 # plus our scope cuts (D38: sync, sandboxed template helpers on JVM + JS). J.018 may only add skips with a
 # reason (e.g. per-test timeouts); dropping a rule that upstream does not pass needs a quirk/OQ entry.
@@ -98,6 +107,8 @@ skip-path test/language/statements/await-using/** | upstream: explicit resource 
 skip-path test/built-ins/Array/fromAsync/** | async (Promise)
 skip-path test/built-ins/Function/prototype/toString/** | source-text retention + nativeFunctionMatcher (upstream skips the include)
 skip-path test/built-ins/RegExp/CharacterClassEscapes/** | exhaustive U+0000..U+10FFFF loops: too slow for a tree-walking interpreter in CI
+skip-path test/language/arguments-object/10.6-13-a-2.js | legacy `f.caller` extension (like skip-feature caller; test not tagged)
+skip-path test/language/arguments-object/10.6-13-a-3.js | same
 skip-path test/built-ins/RegExp/property-escapes/** | upstream: unicode property escapes
 skip-path test/built-ins/RegExp/unicodeSets/** | upstream: /v flag
 skip-path test/built-ins/RegExp/lookBehind/** | upstream: lookbehind
@@ -169,8 +180,10 @@ skip-feature json-modules | modules
 skip-feature source-phase-imports | modules
 skip-feature tail-call-optimization | upstream: not guaranteed
 skip-feature Math.sumPrecise | upstream: not implemented
+skip-feature json-parse-with-source | ES2025 JSON.rawJSON / isRawJSON / reviver source context: not in upstream, not needed by helpers
 skip-feature explicit-resource-management | upstream: not implemented
 skip-feature new.target | upstream: not supported
+skip-feature caller | legacy non-standard `f.caller` of sloppy functions: no function has an own `caller` (Function.prototype.caller throws, §10.2.4)
 
 # --- harness includes ---
 skip-include nativeFunctionMatcher.js | upstream: Function.prototype.toString internals
@@ -183,3 +196,238 @@ skip-include proxyTrapsHelper.js | upstream: Proxy
 skip-include asyncHelpers.js | async (OQ21)
 skip-include promiseHelper.js | Promise (OQ21)
 skip-include temporalHelpers.js | Temporal
+
+# --- out-of-scope syntax in tests not tagged with the feature (D38; parser "not supported" errors) ---
+skip-unsupported class declarations and expressions are not supported | class (upstream: class conformance not done; D38)
+skip-unsupported private names | class private elements (D38)
+skip-unsupported super is not supported | super needs class / object-literal home objects (upstream skip-path super)
+skip-unsupported the with statement is not supported | with statement (upstream skip-path statements/with; sandbox, D38)
+skip-unsupported BigInt literals are not supported | BigInt (D38, OQ21)
+skip-unsupported generator functions are not supported | generators (D38, OQ21)
+skip-unsupported generator methods are not supported | generators (D38, OQ21)
+skip-unsupported yield is not supported | generators (D38, OQ21)
+skip-unsupported async functions are not supported | async (D38, OQ21)
+skip-unsupported async arrow functions are not supported | async (D38, OQ21)
+skip-unsupported async methods are not supported | async (D38, OQ21)
+skip-unsupported await is not supported | async (D38, OQ21)
+skip-unsupported (async iteration) is not supported | async iteration (D38, OQ21)
+skip-unsupported new.target is not supported | new.target (upstream: not supported)
+skip-unsupported modules (import/export) are not supported | modules (D38)
+skip-unsupported Unicode property escapes are not supported | regexp \p{} (upstream: not implemented), used by regexp-modifiers tests
+skip-unsupported Lookbehind is not supported | regexp lookbehind (upstream: not implemented)
+
+# --- out-of-scope globals used by tests that do not declare the feature (ReferenceError `<name> is not defined`) ---
+skip-missing-global Proxy | upstream: not implemented
+skip-missing-global Reflect | upstream: not implemented
+skip-missing-global Promise | async excluded (OQ21)
+skip-missing-global WeakMap | upstream non-weak stand-ins; not needed by helpers
+skip-missing-global WeakSet | same as WeakMap
+skip-missing-global ArrayBuffer | upstream: not implemented
+skip-missing-global DataView | upstream: not implemented
+skip-missing-global Int8Array | TypedArray (upstream: only Uint8Array, dropped)
+skip-missing-global Uint8Array | TypedArray
+skip-missing-global Uint8ClampedArray | TypedArray
+skip-missing-global Int16Array | TypedArray
+skip-missing-global Uint16Array | TypedArray
+skip-missing-global Int32Array | TypedArray
+skip-missing-global Uint32Array | TypedArray
+skip-missing-global Float32Array | TypedArray
+skip-missing-global Float64Array | TypedArray
+skip-missing-global BigInt64Array | TypedArray + BigInt
+skip-missing-global BigUint64Array | TypedArray + BigInt
+
+# --- tests that need direct eval to see / extend the caller scope (subset excludes direct eval: eval-code/direct above) ---
+skip-path test/language/expressions/arrow-function/eval-var-scope-syntax-err.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/arrow-function/scope-body-lex-distinct.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/assignment/S11.13.1_A6_T1.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/assignment/S11.13.1_A6_T2.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/call/eval-spread-empty-leading.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/call/eval-spread-empty-trailing.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/call/eval-spread.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/compound-assignment/S11.13.2_A6.10_T1.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/compound-assignment/S11.13.2_A6.11_T1.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/compound-assignment/S11.13.2_A6.1_T1.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/compound-assignment/S11.13.2_A6.2_T1.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/compound-assignment/S11.13.2_A6.3_T1.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/compound-assignment/S11.13.2_A6.4_T1.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/compound-assignment/S11.13.2_A6.5_T1.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/compound-assignment/S11.13.2_A6.6_T1.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/compound-assignment/S11.13.2_A6.7_T1.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/compound-assignment/S11.13.2_A6.8_T1.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/compound-assignment/S11.13.2_A6.9_T1.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/division/no-magic-asi-from-block-eval.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/function/eval-var-scope-syntax-err.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/function/named-strict-error-reassign-fn-name-in-body-in-eval.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/function/scope-body-lex-distinct.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/object/method-definition/meth-eval-var-scope-syntax-err.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/object/scope-getter-body-lex-distinc.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/object/scope-meth-body-lex-distinct.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/object/scope-setter-body-lex-distinc.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/function-code/10.4.3-1-17-s.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/statements/function/eval-var-scope-syntax-err.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/statements/function/scope-body-lex-distinct.js | direct eval in caller scope (like upstream eval-code/direct skip)
+skip-path test/language/expressions/typeof/built-in-ordinary-objects-no-call.js | checks `typeof Reflect` (Reflect out of scope, D38)
+
+# --- known failures (in scope, not fixed): each group = one OQ in docs/open-questions.md ---
+# OQ106: global environment model (one store for lexical + object records)
+known-fail test/language/eval-code/indirect/global-env-rec-eval.js | OQ106
+known-fail test/language/eval-code/indirect/lex-env-distinct-const.js | OQ106
+known-fail test/language/eval-code/indirect/lex-env-distinct-let.js | OQ106
+known-fail test/language/eval-code/indirect/lex-env-heritage.js | OQ106
+known-fail test/language/eval-code/indirect/non-definable-function-with-function.js | OQ106
+known-fail test/language/eval-code/indirect/non-definable-function-with-variable.js | OQ106
+known-fail test/language/eval-code/indirect/non-definable-global-function.js | OQ106
+known-fail test/language/eval-code/indirect/non-definable-global-var.js | OQ106
+known-fail test/language/eval-code/indirect/var-env-func-init-global-update-configurable.js | OQ106
+known-fail test/language/eval-code/indirect/var-env-global-lex-non-strict.js | OQ106
+known-fail test/language/expressions/assignment/11.13.1-4-3-s.js | OQ106
+known-fail test/language/expressions/assignment/8.14.4-8-b_1.js | OQ106
+known-fail test/language/expressions/assignment/8.14.4-8-b_2.js | OQ106
+known-fail test/language/expressions/delete/11.4.1-3-2.js | OQ106
+known-fail test/language/expressions/delete/11.4.1-4.a-8-s.js | OQ106
+known-fail test/language/function-code/S10.2.1_A4_T1.js | OQ106
+known-fail test/language/global-code/decl-lex-configurable-global.js | OQ106
+known-fail test/language/global-code/decl-lex-restricted-global.js | OQ106
+known-fail test/language/global-code/script-decl-func-err-non-configurable.js | OQ106
+known-fail test/language/global-code/script-decl-func-err-non-extensible.js | OQ106
+known-fail test/language/global-code/script-decl-func.js | OQ106
+known-fail test/language/global-code/script-decl-lex-restricted-global.js | OQ106
+known-fail test/language/global-code/script-decl-lex-var.js | OQ106
+known-fail test/language/global-code/script-decl-lex.js | OQ106
+known-fail test/language/global-code/script-decl-var-err.js | OQ106
+known-fail test/language/global-code/script-decl-var.js | OQ106
+known-fail test/language/identifier-resolution/assign-to-global-undefined.js | OQ106
+# OQ107: parser gaps (sloppy `let` identifier, `of /`, case comma expressions, `?.5`)
+known-fail test/language/expressions/division/no-magic-asi.js | OQ107
+known-fail test/language/expressions/object/let-non-strict-access.js | OQ107
+known-fail test/language/expressions/object/let-non-strict-syntax.js | OQ107
+known-fail test/language/expressions/optional-chaining/optional-chain-prod-expression.js | OQ107
+known-fail test/language/statements/do-while/let-array-with-newline.js | OQ107
+known-fail test/language/statements/for/head-init-async-of.js | OQ107
+known-fail test/language/statements/for/head-lhs-let.js | OQ107
+known-fail test/language/statements/for/let-array-with-newline.js | OQ107
+known-fail test/language/statements/for-in/head-lhs-let.js | OQ107
+known-fail test/language/statements/for-in/head-var-bound-names-let.js | OQ107
+known-fail test/language/statements/for-in/identifier-let-allowed-as-lefthandside-expression-not-strict.js | OQ107
+known-fail test/language/statements/for-in/let-array-with-newline.js | OQ107
+known-fail test/language/statements/for-of/head-lhs-async-invalid.js | OQ107
+known-fail test/language/statements/for-of/head-var-bound-names-let.js | OQ107
+known-fail test/language/statements/for-of/let-array-with-newline.js | OQ107
+known-fail test/language/statements/if/let-array-with-newline.js | OQ107
+known-fail test/language/statements/labeled/let-array-with-newline.js | OQ107
+known-fail test/language/statements/switch/scope-lex-open-case.js | OQ107
+known-fail test/language/statements/switch/scope-var-none-case.js | OQ107
+known-fail test/language/statements/while/let-array-with-newline.js | OQ107
+# OQ108: function environment gaps (parameter scope / TDZ, `var arguments`, bind this)
+known-fail test/language/expressions/arrow-function/dflt-params-ref-self.js | OQ108
+known-fail test/language/expressions/arrow-function/scope-paramsbody-var-open.js | OQ108
+known-fail test/language/expressions/function/dflt-params-ref-self.js | OQ108
+known-fail test/language/expressions/function/scope-paramsbody-var-open.js | OQ108
+known-fail test/language/expressions/object/method-definition/meth-dflt-params-ref-self.js | OQ108
+known-fail test/language/expressions/object/scope-meth-paramsbody-var-open.js | OQ108
+known-fail test/language/expressions/object/scope-setter-paramsbody-var-open.js | OQ108
+known-fail test/language/function-code/10.4.3-1-105.js | OQ108
+known-fail test/language/function-code/10.4.3-1-95-s.js | OQ108
+known-fail test/language/function-code/10.4.3-1-95gs.js | OQ108
+known-fail test/language/function-code/10.4.3-1-96-s.js | OQ108
+known-fail test/language/function-code/10.4.3-1-96gs.js | OQ108
+known-fail test/language/function-code/10.4.3-1-97-s.js | OQ108
+known-fail test/language/function-code/10.4.3-1-97gs.js | OQ108
+known-fail test/language/statements/for-in/S12.6.4_A7_T2.js | OQ108
+known-fail test/language/statements/function/13.2-18-1.js | OQ108
+known-fail test/language/statements/function/S13_A15_T2.js | OQ108
+known-fail test/language/statements/function/dflt-params-ref-self.js | OQ108
+known-fail test/language/statements/function/scope-paramsbody-var-open.js | OQ108
+# OQ109: built-in object shape gaps
+known-fail test/language/expressions/assignment/8.12.5-3-b_1.js | OQ109
+known-fail test/language/expressions/equals/coerce-symbol-to-prim-return-prim.js | OQ109
+known-fail test/built-ins/Array/Symbol.species/length.js | OQ109
+known-fail test/built-ins/Array/Symbol.species/symbol-species-name.js | OQ109
+known-fail test/built-ins/Array/isArray/15.4.3.2-0-5.js | OQ109
+known-fail test/built-ins/Array/prototype/exotic-array.js | OQ109
+known-fail test/built-ins/Array/prototype/length.js | OQ109
+known-fail test/built-ins/Error/prototype/toString/called-as-function.js | OQ109
+known-fail test/built-ins/Function/property-order.js | OQ109
+known-fail test/built-ins/Function/prototype/bind/instance-length-exceeds-int32.js | OQ109
+known-fail test/built-ins/Function/prototype/bind/instance-length-tointeger.js | OQ109
+known-fail test/built-ins/Object/defineProperty/15.2.3.6-4-410.js | OQ109
+known-fail test/built-ins/Object/defineProperty/15.2.3.6-4-415.js | OQ109
+known-fail test/built-ins/Object/entries/order-after-define-property-with-function.js | OQ109
+known-fail test/built-ins/Object/getOwnPropertyNames/15.2.3.4-4-1.js | OQ109
+known-fail test/built-ins/Object/getOwnPropertyNames/15.2.3.4-4-44.js | OQ109
+known-fail test/built-ins/Object/hasOwn/symbol_property_toPrimitive.js | OQ109
+known-fail test/built-ins/Object/isFrozen/15.2.3.12-2-1.js | OQ109
+known-fail test/built-ins/Object/isFrozen/15.2.3.12-2-2.js | OQ109
+known-fail test/built-ins/Object/isFrozen/15.2.3.12-3-28.js | OQ109
+known-fail test/built-ins/Object/keys/order-after-define-property-with-function.js | OQ109
+known-fail test/built-ins/Object/property-order.js | OQ109
+known-fail test/built-ins/Object/prototype/extensibility.js | OQ109
+known-fail test/built-ins/Object/prototype/hasOwnProperty/symbol_property_toPrimitive.js | OQ109
+known-fail test/built-ins/Object/prototype/propertyIsEnumerable/symbol_property_toPrimitive.js | OQ109
+known-fail test/built-ins/Object/prototype/toLocaleString/primitive_this_value.js | OQ109
+known-fail test/built-ins/Object/prototype/toLocaleString/primitive_this_value_getter.js | OQ109
+known-fail test/built-ins/Object/prototype/valueOf/S15.2.4.4_A14.js | OQ109
+known-fail test/built-ins/Object/prototype/valueOf/S15.2.4.4_A15.js | OQ109
+known-fail test/built-ins/RegExp/prototype/toString/called-as-function.js | OQ109
+known-fail test/built-ins/String/prototype/replaceAll/searchValue-replacer-call.js | OQ109
+# OQ110: iterator protocol gaps
+known-fail test/language/expressions/assignment/destructuring/keyed-destructuring-property-reference-target-evaluation-order.js | OQ110
+known-fail test/language/statements/for-of/iterator-next-reference.js | OQ110
+known-fail test/built-ins/AggregateError/errors-iterabletolist-failures.js | OQ110
+known-fail test/built-ins/Array/from/iter-map-fn-err.js | OQ110
+known-fail test/built-ins/Array/from/iter-set-elem-prop-err.js | OQ110
+known-fail test/built-ins/Array/prototype/entries/iteration-mutable.js | OQ110
+known-fail test/built-ins/Array/prototype/keys/iteration-mutable.js | OQ110
+known-fail test/built-ins/Array/prototype/values/iteration-mutable.js | OQ110
+known-fail test/built-ins/ArrayIteratorPrototype/Symbol.toStringTag/value-from-to-string.js | OQ110
+known-fail test/built-ins/ArrayIteratorPrototype/next/args-mapped-expansion-after-exhaustion.js | OQ110
+known-fail test/built-ins/ArrayIteratorPrototype/next/args-unmapped-expansion-after-exhaustion.js | OQ110
+known-fail test/built-ins/ArrayIteratorPrototype/next/iteration-mutable.js | OQ110
+known-fail test/built-ins/ArrayIteratorPrototype/next/length.js | OQ110
+known-fail test/built-ins/ArrayIteratorPrototype/next/name.js | OQ110
+known-fail test/built-ins/ArrayIteratorPrototype/next/non-own-slots.js | OQ110
+known-fail test/built-ins/ArrayIteratorPrototype/next/property-descriptor.js | OQ110
+known-fail test/built-ins/Object/fromEntries/iterator-closed-for-null-entry.js | OQ110
+known-fail test/built-ins/Object/fromEntries/iterator-closed-for-string-entry.js | OQ110
+known-fail test/built-ins/Object/fromEntries/iterator-closed-for-throwing-entry-key-accessor.js | OQ110
+known-fail test/built-ins/Object/fromEntries/iterator-closed-for-throwing-entry-key-tostring.js | OQ110
+known-fail test/built-ins/Object/fromEntries/iterator-closed-for-throwing-entry-value-accessor.js | OQ110
+known-fail test/built-ins/RegExpStringIteratorPrototype/ancestry.js | OQ110
+known-fail test/built-ins/StringIteratorPrototype/next/length.js | OQ110
+known-fail test/built-ins/StringIteratorPrototype/next/name.js | OQ110
+known-fail test/built-ins/StringIteratorPrototype/next/next-missing-internal-slots.js | OQ110
+# OQ111: Date toISOString range, final-sigma casing
+known-fail test/built-ins/Date/prototype/toISOString/15.9.5.43-0-10.js | OQ111
+known-fail test/built-ins/Date/prototype/toISOString/15.9.5.43-0-8.js | OQ111
+known-fail test/built-ins/Date/prototype/toISOString/15.9.5.43-0-9.js | OQ111
+known-fail@jvm test/built-ins/String/prototype/toLocaleLowerCase/special_casing_conditional.js | OQ111 (JVM `lowercase()`; Kotlin/JS delegates to the JS engine)
+known-fail@jvm test/built-ins/String/prototype/toLowerCase/special_casing_conditional.js | OQ111 (same)
+
+# --- slow on Kotlin/JS (> 10 s): exhaustive code-point loops ---
+slow test/language/literals/regexp/S7.8.5_A1.1_T2.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/language/literals/regexp/S7.8.5_A1.4_T2.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/language/literals/regexp/S7.8.5_A2.1_T2.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/language/literals/regexp/S7.8.5_A2.4_T2.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURI/S15.1.3.1_A1.10_T1.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURI/S15.1.3.1_A1.11_T1.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURI/S15.1.3.1_A1.11_T2.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURI/S15.1.3.1_A1.12_T1.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURI/S15.1.3.1_A1.12_T2.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURI/S15.1.3.1_A1.13_T1.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURI/S15.1.3.1_A1.2_T1.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURI/S15.1.3.1_A1.2_T2.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURIComponent/S15.1.3.2_A1.10_T1.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURIComponent/S15.1.3.2_A1.11_T1.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURIComponent/S15.1.3.2_A1.11_T2.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURIComponent/S15.1.3.2_A1.12_T1.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURIComponent/S15.1.3.2_A1.12_T2.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURIComponent/S15.1.3.2_A1.12_T3.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURIComponent/S15.1.3.2_A1.13_T1.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURIComponent/S15.1.3.2_A1.2_T1.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURIComponent/S15.1.3.2_A1.2_T2.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/encodeURI/S15.1.3.3_A1.3_T1.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/encodeURIComponent/S15.1.3.4_A1.3_T1.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/RegExp/character-class-escape-non-whitespace.js | exhaustive loop, > 10 s on Kotlin/JS
+slow test/built-ins/decodeURI/S15.1.3.1_A1.12_T3.js | exhaustive loop, > 10 s on JVM and Kotlin/JS
+slow test/built-ins/decodeURI/S15.1.3.1_A2.5_T1.js | exhaustive loop, > 10 s on JVM and Kotlin/JS
+slow test/built-ins/decodeURIComponent/S15.1.3.2_A2.5_T1.js | exhaustive loop, > 10 s on JVM and Kotlin/JS

@@ -46,7 +46,10 @@ internal class CoreContext private constructor(
     var arrowFrame: Boolean = false
 
     /** Lazily created `arguments` object (one per call frame: stable identity). */
-    private var argumentsObj: JsArray? = null
+    private var argumentsObj: JsObject? = null
+
+    /** The user function running in this call context (`arguments.callee`, parameter mapping). */
+    var callee: JsFunctionNode? = null
 
     var currentLevel: Int = 0
     var scopeStack: ArrayList<ScopeEntry>? = null
@@ -171,17 +174,32 @@ internal class CoreContext private constructor(
         }
         val fv = frameRead(key)
         if (fv !== SlotTable.UNDECLARED) return fv
-        val s = resolve(key) ?: return NOT_FOUND
+        val s = resolve(key)
+        if (s == null) {
+            val gs = globalObjectSlot(key) ?: return NOT_FOUND
+            return gs.read(root.thisObject, this)
+        }
         return readSlot(s, key)
     }
+
+    /**
+     * An own property of the global object stored outside the binding store (an accessor installed by
+     * `Object.defineProperty(globalThis, ...)`): the object environment record part of the global
+     * environment (§9.1.1.4). QUIRK Q544 (fixed): upstream never resolved such names as identifiers.
+     */
+    fun globalObjectSlot(key: String): PropertySlot? = (root.thisObject as? JsObject)?.getOwnSlot(key)
 
     /**
      * The `arguments` visible here: this frame's own for a normal call, the lexically enclosing
      * function's for an arrow frame (§10.2.1.3, shared identity). `null` when an explicit binding named
      * `arguments` shadows it or an arrow has no enclosing function (ordinary resolution then).
      */
-    fun argumentsForRead(): JsArray? {
-        if (!arrowFrame) return argumentsObject()
+    fun argumentsForRead(): JsObject? {
+        if (!arrowFrame) {
+            // a parameter named `arguments` shadows the object (§10.2.11 step 15)
+            if (callee?.argNodes?.any { it.size > 0 && it.first().isToken && it.first().text == "arguments" } == true) return null
+            return argumentsObject()
+        }
         if (hasOwnArgumentsBinding()) return null
         var c = outer ?: parent
         while (c != null) {
@@ -203,8 +221,7 @@ internal class CoreContext private constructor(
     }
 
     /** The `arguments` object of this call, created on first use over [callArgs]. */
-    fun argumentsObject(): JsArray =
-        argumentsObj ?: JsArray(callArgs.orEmpty().toMutableList()).also { argumentsObj = it }
+    fun argumentsObject(): JsObject = argumentsObj ?: JsArguments.create(this).also { argumentsObj = it }
 
     /** TDZ check + [JsLazy] unwrap of a resolved slot. */
     fun readSlot(s: BindingSlot, key: String): Any? {
@@ -221,7 +238,7 @@ internal class CoreContext private constructor(
             val idx = table.indexOf(key)
             if (idx >= 0 && frame!![idx] !== SlotTable.UNDECLARED) return true
         }
-        return resolve(key) != null
+        return resolve(key) != null || globalObjectSlot(key) != null
     }
 
     /** var-style declaration. */
@@ -309,6 +326,11 @@ internal class CoreContext private constructor(
         }
         val s = resolve(key)
         if (s == null) {
+            val gs = globalObjectSlot(key)
+            if (gs != null) {
+                gs.write(root.thisObject, value, this, strict)
+                return
+            }
             if (strict) throw JsErrorException.referenceError("$key is not defined")
             // sloppy implicit global: the engine's single shared store
             root.bindings.putMember(key, value, null, true)

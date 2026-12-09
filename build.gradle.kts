@@ -14,12 +14,12 @@ repositories {
 }
 
 // test262 runner: off by default. Enable with `-Ptest262` (or env TEST262=1);
-// `-Ptest262.filter=<path prefix>` narrows the run; `-Ptest262.strict` fails the build on any FAIL.
+// `-Ptest262.filter=<path prefix>` narrows the run; strict by default (any FAIL / XPASS fails the build), `-Ptest262.strict=false` only reports.
 // test262 sources: $UPSTREAM_DIR/test262 or <repo>/.upstream/test262 (tools/fetch-upstream.sh).
 val test262Enabled = providers.gradleProperty("test262").isPresent ||
     providers.environmentVariable("TEST262").orNull.let { it != null && it != "0" && it != "false" }
 val test262Filter = providers.gradleProperty("test262.filter").orElse("")
-val test262Strict = providers.gradleProperty("test262.strict").isPresent
+val test262Strict = providers.gradleProperty("test262.strict").map { it != "false" }.getOrElse(true)
 val upstreamDir = providers.environmentVariable("UPSTREAM_DIR")
     .map { File(it).invariantSeparatorsPath }
     .orElse(rootDir.resolve(".upstream").invariantSeparatorsPath)

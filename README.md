@@ -104,6 +104,18 @@ sh tools/fetch-upstream.sh   # pinned karate + test262 sources (porting referenc
 ./gradlew build              # JVM + JS tests
 ```
 
+test262 is opt-in (not part of `build`; needs `.upstream/test262`, takes minutes):
+
+```bash
+./gradlew jvmTest    --tests io.zenwave360.js.test262.Test262Test -Ptest262 [-Ptest262.filter=test/language/expressions]
+./gradlew jsNodeTest --tests io.zenwave360.js.test262.Test262Test -Ptest262
+```
+
+Strict by default: the run fails on any FAIL or XPASS (a `known-fail` that passes); `-Ptest262.strict=false` only reports.
+Report: `build/test262/`. Rules in [test262-subset.txt](test262-subset.txt): `skip-*` (out of scope, each with a reason) and
+`known-fail` (in scope, not fixed; each group cites an OQ in [docs/open-questions.md](docs/open-questions.md)).
+Current (JVM): 18,166 pass, 127 known-fail, 3,246 skipped, 0 fail (~3–5 min; Kotlin/JS ~12+ min).
+
 ## License
 
 MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

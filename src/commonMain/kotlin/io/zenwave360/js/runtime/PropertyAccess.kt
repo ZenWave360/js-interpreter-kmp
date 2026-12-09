@@ -99,6 +99,31 @@ internal object PropertyAccess {
         return AccessSite(target, index, true)
     }
 
+    /**
+     * Site for read-modify-write (compound, logical, `++` / `--`): an object key is converted to a
+     * property key ONCE (QUIRK Q552 (fixed): upstream ran its `toString` for the read and again for the write).
+     */
+    private fun resolveUpdateSite(node: Node, context: CoreContext): AccessSite? {
+        val site = resolveWriteSite(node, context) ?: return null
+        if (!site.isIndex || site.key !is ObjectLike || site.key is JsSymbol) return site
+        if (site.target == null || site.target === JsUndefined) {
+            throw JsErrorException.typeError("Cannot read properties of ${site.target} (reading '${Terms.describe(site.key)}')")
+        }
+        val k = Terms.toPropertyKey(site.key, context)
+        if (context.isStopped()) return null
+        return AccessSite(site.target, k, true)
+    }
+
+    /**
+     * The Reference of a member-expression destructuring target, evaluated BEFORE the iterator step /
+     * property read it receives (§13.15.5.5 step 1); [writeResolvedTarget] completes the PutValue.
+     */
+    fun resolveAssignmentTarget(node: Node, context: CoreContext): Any? = resolveWriteSite(node, context)
+
+    fun writeResolvedTarget(site: Any?, value: Any?, context: CoreContext) {
+        if (site is AccessSite && site !== SHORT_CIRCUIT_SITE) siteWrite(site, value, context)
+    }
+
     private fun siteRead(site: AccessSite, context: CoreContext): Any? =
         if (site.isIndex) getByIndex(site.target, site.key, false, context, false)
         else getByName(site.target, site.key as String, false, context, false)
@@ -219,7 +244,7 @@ internal object PropertyAccess {
                 return compoundRefByName(node, context, operator, rhsNode)
             }
             NodeType.REF_DOT_EXPR, NodeType.REF_BRACKET_EXPR -> {
-                val site = resolveWriteSite(node, context)
+                val site = resolveUpdateSite(node, context)
                 if (site == null || site === SHORT_CIRCUIT_SITE || context.isStopped()) return UNDEFINED
                 val oldValue = siteRead(site, context)
                 if (context.isStopped()) return UNDEFINED
@@ -254,7 +279,7 @@ internal object PropertyAccess {
                     return newValue
                 }
                 val name = node.text
-                val oldValue = context.get(name)
+                val oldValue = readName(name, context)
                 if (!shouldLogicalAssign(operator, oldValue)) return oldValue
                 val newValue = Interpreter.eval(rhsNode, context)
                 if (context.isStopped()) return null
@@ -262,7 +287,7 @@ internal object PropertyAccess {
                 return newValue
             }
             NodeType.REF_DOT_EXPR, NodeType.REF_BRACKET_EXPR -> {
-                val site = resolveWriteSite(node, context)
+                val site = resolveUpdateSite(node, context)
                 if (site == null || site === SHORT_CIRCUIT_SITE) return UNDEFINED
                 // A JS-level throw in the target/index eval surfaces as isStopped(): bail first so the
                 // in-flight throw, not our own TypeError, is what the catch sees.
@@ -285,9 +310,18 @@ internal object PropertyAccess {
         }
     }
 
+    /** GetValue of an identifier reference: an unresolvable name is a ReferenceError (§6.2.5.5). */
+    private fun readName(name: String, context: CoreContext): Any? {
+        val v = context.getOrNotFound(name)
+        // QUIRK Q534 (fixed): upstream read an unresolvable name as undefined in compound / logical
+        // assignment (`x += 1` created a global NaN instead of throwing)
+        if (v === CoreContext.NOT_FOUND) throw JsErrorException.referenceError("$name is not defined")
+        return v
+    }
+
     private fun compoundRefByName(node: Node, context: CoreContext, operator: TokenType, rhsNode: Node): Any? {
         val name = node.text
-        val oldValue = context.get(name)
+        val oldValue = readName(name, context)
         if (context.isStopped()) return UNDEFINED
         val operand = Interpreter.eval(rhsNode, context)
         if (context.isStopped()) return UNDEFINED
@@ -342,7 +376,21 @@ internal object PropertyAccess {
     /** Pre-increment/decrement: updates the variable, returns the new value. */
     fun preIncDec(node: Node, context: CoreContext, isIncrement: Boolean): Any? = incDecNode(node, context, isIncrement, true)
 
-    private fun incDecNode(node: Node, context: CoreContext, isIncrement: Boolean, pre: Boolean): Any? = when (node.type) {
+    /** `((x))` -> `x`: a parenthesized simple assignment target is the inner Reference. */
+    fun unwrapParens(node: Node): Node {
+        var n = node
+        while (true) {
+            n = when {
+                n.type == NodeType.PAREN_EXPR && n.size == 3 -> n[1]
+                (n.type == NodeType.EXPR || n.type == NodeType.EXPR_LIST) && n.size == 1 && !n.first().isToken -> n.first()
+                else -> return if (n.type == NodeType.REF_EXPR || n.type == NodeType.REF_DOT_EXPR || n.type == NodeType.REF_BRACKET_EXPR) n else node
+            }
+        }
+    }
+
+    private fun incDecNode(node0: Node, context: CoreContext, isIncrement: Boolean, pre: Boolean): Any? = incDecTarget(unwrapParens(node0), context, isIncrement, pre)
+
+    private fun incDecTarget(node: Node, context: CoreContext, isIncrement: Boolean, pre: Boolean): Any? = when (node.type) {
         NodeType.REF_EXPR -> {
             val slot = node.slot
             val frame = context.frame
@@ -352,11 +400,11 @@ internal object PropertyAccess {
                 incDec(oldValue, isIncrement, pre, context) { context.updateSlot(slot, it) }
             } else {
                 val name = node.text
-                incDec(context.get(name), isIncrement, pre, context) { context.update(name, it) }
+                incDec(readName(name, context), isIncrement, pre, context) { context.update(name, it) }
             }
         }
         NodeType.REF_DOT_EXPR, NodeType.REF_BRACKET_EXPR -> {
-            val site = resolveWriteSite(node, context)
+            val site = resolveUpdateSite(node, context)
             if (site == null || site === SHORT_CIRCUIT_SITE) {
                 UNDEFINED
             } else {
@@ -372,8 +420,12 @@ internal object PropertyAccess {
     // ---- delete ------------------------------------------------------------------------------
 
     /** Deletes a property. Returns `true` on success. */
+    // QUIRK Q535 (fixed): upstream `delete` returned false for every identifier and every non-reference
+    // operand (without evaluating it), and false (no TypeError) for a null / undefined base (§13.5.1.2)
     fun delete(node: Node, context: CoreContext): Boolean = when (node.type) {
-        NodeType.REF_EXPR -> false // can't delete variables
+        NodeType.REF_EXPR -> deleteIdentifier(node, context)
+        NodeType.PAREN_EXPR -> delete(node[1], context) // `delete (x)`: parentheses keep the Reference
+        NodeType.EXPR, NodeType.EXPR_LIST -> if (node.size == 1) delete(node.first(), context) else evalNonReference(node, context)
         NodeType.REF_DOT_EXPR, NodeType.REF_BRACKET_EXPR -> {
             val site = try {
                 resolveWriteSite(node, context)
@@ -385,16 +437,50 @@ internal object PropertyAccess {
                 site === SHORT_CIRCUIT_SITE -> true
                 site == null -> false
                 else -> {
+                    if (site.target == null || site.target === UNDEFINED) {
+                        throw JsErrorException.typeError("Cannot convert undefined or null to object")
+                    }
                     val sym = JsSymbol.keyedBy(site.key)
                     if (sym != null) {
                         site.target !is JsObject || site.target.removeSymbol(sym, context.strict)
                     } else {
-                        deleteByKey(site.target, Terms.toPropertyKey(site.key), context)
+                        Terms.toPropertyKey(site.key, context).let { if (context.isError()) false else deleteByKey(site.target, it, context) }
                     }
                 }
             }
         }
-        else -> false
+        else -> evalNonReference(node, context)
+    }
+
+    /** `delete <expression that is not a Reference>`: evaluated, then true. */
+    private fun evalNonReference(node: Node, context: CoreContext): Boolean {
+        Interpreter.eval(node, context)
+        return true
+    }
+
+    /**
+     * Sloppy `delete name` (strict is an early SyntaxError): unresolvable -> true; a declarative binding
+     * (function var / param / let / const, frame slot) -> false; a global object property -> its delete.
+     */
+    private fun deleteIdentifier(node: Node, context: CoreContext): Boolean {
+        val name = node.text
+        if (name == "this") return true
+        val slot = node.slot
+        val frame = context.frame
+        if (slot >= 0 && frame != null && frame[slot] !== SlotTable.UNDECLARED) return false
+        if (context.callArgs != null && name == "arguments" && context.argumentsForRead() != null) return false
+        val s = context.resolve(name)
+        if (s == null) {
+            if (context.globalObjectSlot(name) == null) return true
+        } else if (s.scope != null) {
+            return false
+        } else if (context.root.engine.bindings.getSlot(name) !== s) {
+            return false
+        }
+        val global = context.root.thisObject as JsObject
+        if ((global.getOwnAttrs(name) and Attrs.CONFIGURABLE) == 0) return false
+        global.removeMember(name, context, false)
+        return true
     }
 
     private fun deleteByKey(target: Any?, key: String, context: CoreContext): Boolean {
@@ -404,6 +490,11 @@ internal object PropertyAccess {
             if (!context.strict && target is JsObject && target.isOwnProperty(key) &&
                 (target.getOwnAttrs(key) and Attrs.CONFIGURABLE) == 0
             ) {
+                return false
+            }
+            // an array's `length` is non-configurable (§10.4.2)
+            if (target is JsArray && key == "length") {
+                if (context.strict) throw JsErrorException.typeError("Cannot delete property 'length' of [object Array]")
                 return false
             }
             target.removeMember(key, context, context.strict)
@@ -569,7 +660,16 @@ internal object PropertyAccess {
             // QUIRK Q238 (fixed): any other value falls to the name path (a number/boolean primitive
             // reads undefined); upstream threw "get by index [i] for non-array".
         }
-        return getByName(obj, Terms.toPropertyKey(index), optional, context, functionCall)
+        // QUIRK Q543 (fixed): an object key went through ToString without its own `toString` /
+        // `valueOf` / `@@toPrimitive` (ToPropertyKey, §7.1.19); a throwing one was ignored
+        if (index is ObjectLike && (obj == null || obj === UNDEFINED)) {
+            // RequireObjectCoercible(base) before ToPropertyKey(key)
+            if (optional) return UNDEFINED
+            throw JsErrorException.typeError("cannot read properties of ${Terms.describe(obj)}")
+        }
+        val key = Terms.toPropertyKey(index, context)
+        if (context.isError()) return UNDEFINED
+        return getByName(obj, key, optional, context, functionCall)
     }
 
     private fun isFound(result: Any?): Boolean = result != null && result !== UNDEFINED
@@ -675,7 +775,9 @@ internal object PropertyAccess {
                 return
             }
         }
-        setByName(obj, Terms.toPropertyKey(index), value, context)
+        val key = Terms.toPropertyKey(index, context)
+        if (context.isError()) return
+        setByName(obj, key, value, context)
     }
 
     /**

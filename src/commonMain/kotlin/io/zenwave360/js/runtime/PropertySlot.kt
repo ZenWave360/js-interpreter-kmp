@@ -28,7 +28,7 @@ internal object Attrs {
  */
 internal sealed class PropertySlot(val name: String) {
 
-    var attrs: Int = Attrs.DEFAULT
+    open var attrs: Int = Attrs.DEFAULT
 
     var tombstoned: Boolean = false
 
@@ -53,7 +53,9 @@ internal sealed class PropertySlot(val name: String) {
 }
 
 /** Data property. Upstream: karate-js/src/main/java/io/karatelabs/js/DataSlot.java. */
-internal class DataSlot(name: String, var value: Any? = null) : PropertySlot(name) {
+internal open class DataSlot(name: String, value: Any? = null) : PropertySlot(name) {
+
+    open var value: Any? = value
 
     override val isAccessor: Boolean get() = false
 

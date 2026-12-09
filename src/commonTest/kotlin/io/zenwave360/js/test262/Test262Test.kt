@@ -12,9 +12,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Pinned test262 subset (D38). Off by default until J.018:
- * `./gradlew :jvmTest -Ptest262 [-Ptest262.filter=test/built-ins/JSON] [-Ptest262.strict] --tests '*Test262Test*'`
- * (`jsNodeTest` for JS). Needs `sh tools/fetch-upstream.sh` (or `UPSTREAM_DIR=<checkout>/.upstream`).
+ * Pinned test262 subset (D38), opt-in (not part of `build`):
+ * `./gradlew jvmTest -Ptest262 [-Ptest262.filter=test/built-ins/JSON] [-Ptest262.strict=false] --tests io.zenwave360.js.test262.Test262Test`
+ * (`jsNodeTest` for JS). Strict by default: any FAIL or XPASS (stale `known-fail`) fails the test.
+ * Needs `sh tools/fetch-upstream.sh` (or `UPSTREAM_DIR=<checkout>/.upstream`).
  * Report: `build/test262/results-<platform>.txt`.
  */
 class Test262Test {
@@ -29,16 +30,21 @@ class Test262Test {
         val runner = Test262Runner(
             root = TestPaths.TEST262_DIR,
             subset = subset,
-            // a runaway test (infinite loop) fails instead of hanging the run
-            evaluate = { JsEngine().apply { timeoutMillis = 10_000 }.eval(it) },
+            // a runaway test fails instead of hanging the run; `slow` tests (exhaustive loops) get 120 s
+            evaluate = { src, slow -> JsEngine().apply { timeoutMillis = if (slow) 120_000 else 10_000 }.eval(src) },
             errorName = { (it as? JsException)?.jsErrorName },
+            errorMessage = { (it as? JsException)?.jsMessage ?: it.message },
+            platform = platformName,
         )
         val results = runner.collect(TestPaths.TEST262_FILTER).map(runner::run)
         val report = Test262Runner.report(results)
         val reportFile = "${TestPaths.TEST262_REPORT_DIR}/results-$platformName.txt"
         writeTextFile(reportFile, report)
-        println(report.lineSequence().takeWhile { !it.startsWith("FAIL ") }.joinToString("\n"))
+        println(report.lineSequence().takeWhile { !it.startsWith("FAIL ") && !it.startsWith("XPASS ") && !it.startsWith("KNOWN ") }.joinToString("\n"))
         println("test262 report: $reportFile")
-        if (TestPaths.TEST262_STRICT) assertEquals(0, results.count { it.outcome == Outcome.FAIL }, "test262 FAILs, see $reportFile")
+        // strict: no FAIL outside the known-fail list, no stale known-fail entry (XPASS)
+        if (TestPaths.TEST262_STRICT) {
+            assertEquals(0, results.count { it.outcome == Outcome.FAIL || it.outcome == Outcome.XPASS }, "test262 FAIL / XPASS, see $reportFile")
+        }
     }
 }

@@ -66,7 +66,17 @@ internal class JsFunctionNode(
 
     override val source: String get() = node.textIncludingWhitespace
 
-    override fun isConstructable(): Boolean = !arrow
+    /** A method / accessor (`{ m() {} }`): no `prototype`, not a constructor (§15.4.4). */
+    val method: Boolean = !arrow && node.size > 0 && node.first().type == NodeType.FN_DECL_ARGS
+
+    // QUIRK Q549 (fixed): arrows and methods are not constructors and have no own `prototype`
+    override fun isConstructable(): Boolean = !arrow && !method
+
+    override fun resolveOwnIntrinsic(name: String): Any? =
+        if (name == "prototype" && !isConstructable()) null else super.resolveOwnIntrinsic(name)
+
+    override fun ownIntrinsicNames(): Iterable<String> =
+        if (isConstructable()) super.ownIntrinsicNames() else super.ownIntrinsicNames().filter { it != "prototype" }
 
     override fun call(context: Context, args: Array<Any?>): Any? {
         // a host caller (no JS caller context): an uncaught throw surfaces as an EngineException here,
@@ -105,6 +115,7 @@ internal class JsFunctionNode(
     fun bindArgsAndExecute(functionContext: CoreContext, parentContext: CoreContext, args: Array<Any?>): Any? {
         // function entry is a budget safe point (unbounded recursion under try/catch)
         functionContext.root.engine.step()
+        functionContext.callee = this
         try {
             return executeBody(functionContext, parentContext, args)
         } catch (t: Throwable) {

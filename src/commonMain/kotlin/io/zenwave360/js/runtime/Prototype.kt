@@ -145,6 +145,9 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
         return parent?.getMember(name, receiver, ctx)
     }
 
+    /** [engine]'s built-in (install-time) member [name], ignoring user overrides (an intrinsic such as %Array.prototype.values%). */
+    fun intrinsicMember(name: String, engine: Engine?): Any? = builtins[name]?.let { resolveBuiltin(it, engine) }
+
     /** [engine]'s object for install-time member [b] (fresh and uncached without an engine). */
     private fun resolveBuiltin(b: Any, engine: Engine?): Any? = when (b) {
         is MethodRef -> b.resolve(engine)
@@ -238,6 +241,11 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
     }
 
     /** Installs the `constructor` back-reference to the built-in registered as [globalName] in each engine. */
+    /** `caller` / `arguments` style accessor whose getter and setter are both %ThrowTypeError% (§10.2.4.1). */
+    protected fun installThrowTypeErrorAccessor(name: String) {
+        builtins[name] = AccessorRef(name, THROW_TYPE_ERROR, THROW_TYPE_ERROR, Attrs.CONFIGURABLE)
+    }
+
     protected fun installConstructor(globalName: String) {
         builtins["constructor"] = ConstructorRef(globalName)
     }
@@ -303,6 +311,16 @@ internal abstract class Prototype(private val parent: Prototype?) : ObjectLike {
     private class ConstructorRef(val globalName: String)
 
     companion object {
+        /** %ThrowTypeError% (§10.2.4.1): one function per engine. */
+        private val THROW_TYPE_ERROR = MethodRef("", 0) { _, _ ->
+            throw JsErrorException.typeError(
+                "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them",
+            )
+        }
+
+        /** This engine's %ThrowTypeError%. */
+        fun throwTypeError(engine: Engine?): JsBuiltinMethod = THROW_TYPE_ERROR.resolve(engine)
+
         /**
          * True iff user code installed a canonical numeric key on a built-in prototype in the
          * current engine; lets array iteration helpers skip the HasProperty proto-walk.

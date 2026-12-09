@@ -743,6 +743,7 @@ internal object Terms {
         value is JsSymbol -> "symbol"
         value is JsInvokable -> "function"
         value is JsObject && value.isJsFunction -> "function"
+        value === JsFunctionPrototype -> "function"
         // raw JsCallable method refs (not objects)
         value is JsCallable && value !is ObjectLike -> "function"
         value is JsPrimitive -> "object" // boxed primitives

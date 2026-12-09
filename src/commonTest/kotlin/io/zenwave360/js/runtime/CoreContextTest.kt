@@ -195,9 +195,9 @@ class CoreContextTest {
     fun argumentsObject() {
         val fn = fnContext(args = arrayOf(1, 2))
         val a = fn.get("arguments")
-        assertTrue(a is JsArray)
+        assertTrue(a is JsArguments) // an ordinary object, not an array (Q540)
         assertSame(a, fn.get("arguments"), "one object per frame")
-        assertEquals(listOf<Any?>(1, 2), a.list)
+        assertEquals(listOf<Any?>(1, 2, 2), listOf(a.getMember("0"), a.getMember("1"), a.getMember("length")))
         assertTrue(fn.hasKey("arguments"))
         // an arrow frame sees the enclosing function's object
         val arrow = CoreContext(fn, null, arrayOf(9), fn, null)

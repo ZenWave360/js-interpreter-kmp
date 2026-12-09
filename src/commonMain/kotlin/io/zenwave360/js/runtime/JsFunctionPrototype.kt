@@ -9,7 +9,10 @@ package io.zenwave360.js.runtime
  * non-object threw nothing); a bound function ignored `new` and had `isConstructable` always true;
  * `toString` of a non-function receiver answered `"[object Function]"` instead of throwing.
  */
-internal object JsFunctionPrototype : Prototype(JsObjectPrototype) {
+internal object JsFunctionPrototype : Prototype(JsObjectPrototype), JsCallable {
+
+    /** QUIRK Q545 (fixed): `Function.prototype` is itself a function accepting any arguments, returning undefined (§20.2.3). */
+    override fun call(context: Context, args: Array<Any?>): Any? = JsUndefined
 
     init {
         install("call", 1, JsCallable(::callMethod))
@@ -19,13 +22,22 @@ internal object JsFunctionPrototype : Prototype(JsObjectPrototype) {
         install("length", 0)
         install("name", "")
         installConstructor("Function")
+        // QUIRK Q539 (fixed): AddRestrictedFunctionProperties (§10.2.4): no function has own `caller` /
+        // `arguments`; reading or writing them throws
+        // §20.2.3.6 Function.prototype[@@hasInstance]: OrdinaryHasInstance(this, V)
+        install("@@hasInstance", "[Symbol.hasInstance]", 1, JsCallable { c, a ->
+            val cc = c as? CoreContext ?: CoreContext(c.engine.root)
+            Interpreter.ordinaryHasInstance(c.thisObject, if (a.isEmpty()) JsUndefined else a[0], cc)
+        })
+        installThrowTypeErrorAccessor("caller")
+        installThrowTypeErrorAccessor("arguments")
     }
 
     override fun toString(): String = "Function.prototype"
 
     /** `length` / `name` are `{writable: false, configurable: true}` (§20.2.4). */
     override fun defaultAttrs(name: String): Int =
-        if (name == "length" || name == "name") Attrs.CONFIGURABLE else super.defaultAttrs(name)
+        if (name == "length" || name == "name") Attrs.CONFIGURABLE else if (name == "@@hasInstance") 0 else super.defaultAttrs(name)
 
     private fun callMethod(context: Context, args: Array<Any?>): Any? {
         val target = context.thisObject as? JsCallable
@@ -122,7 +134,7 @@ internal object JsFunctionPrototype : Prototype(JsObjectPrototype) {
         return BoundFunction(target, boundThis, preBound, "bound " + (targetName as? String ?: ""), length)
     }
 
-    private class BoundFunction(
+    internal class BoundFunction(
         val target: JsCallable,
         val boundThis: Any?,
         val preBound: Array<Any?>,
@@ -135,6 +147,11 @@ internal object JsFunctionPrototype : Prototype(JsObjectPrototype) {
         }
 
         override fun isConstructable(): Boolean = target.isConstructable()
+
+        // a bound function has no `prototype` (§10.4.1.3)
+        override fun resolveOwnIntrinsic(name: String): Any? = if (name == "prototype") null else super.resolveOwnIntrinsic(name)
+
+        override fun ownIntrinsicNames(): Iterable<String> = super.ownIntrinsicNames().filter { it != "prototype" }
 
         override fun call(context: Context, args: Array<Any?>): Any? {
             val all = if (preBound.isEmpty()) args else arrayOf(*preBound, *args)

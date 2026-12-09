@@ -13,6 +13,10 @@ internal class JsErrorConstructor(val errorPrototype: JsErrorPrototype, length: 
         this.name = errorPrototype.typeName
         this.length = length
         defineOwn("prototype", errorPrototype, Attrs.INTRINSIC)
+        if (errorPrototype === JsErrorPrototype.ERROR) {
+            // ES2026 `Error.isError` (§20.5.2.1): has an [[ErrorData]] slot
+            defineOwn("isError", JsBuiltinMethod("isError", 1) { _, args -> args.isNotEmpty() && args[0] is JsError }, Attrs.WRITABLE or Attrs.CONFIGURABLE)
+        }
     }
 
     override fun call(context: Context, args: Array<Any?>): Any? {

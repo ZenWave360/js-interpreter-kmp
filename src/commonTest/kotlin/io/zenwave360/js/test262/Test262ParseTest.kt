@@ -31,7 +31,7 @@ class Test262ParseTest {
         }
         assertTrue(fileExists("${TestPaths.TEST262_DIR}/harness/assert.js"), "test262 missing at ${TestPaths.TEST262_DIR}")
         val subset = Test262Subset.parse(readTextFile(TestPaths.TEST262_SUBSET))
-        val runner = Test262Runner(TestPaths.TEST262_DIR, subset, evaluate = {}, errorName = { null })
+        val runner = Test262Runner(TestPaths.TEST262_DIR, subset, evaluate = { _, _ -> }, errorName = { null })
         val filter = TestPaths.TEST262_FILTER.ifEmpty { "test/language" }
         val rows = ArrayList<Row>()
         var skipped = 0

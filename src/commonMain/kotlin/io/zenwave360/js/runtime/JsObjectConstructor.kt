@@ -96,7 +96,8 @@ internal class JsObjectConstructor : JsFunction() {
      */
     private fun assign(context: Context, args: Array<Any?>): Any? {
         val cc = context as? CoreContext
-        val target = OwnProps.toObject(arg(args, 0))
+        // a string target is boxed (ToObject): `Object.assign('a')` returns a String object
+        val target = OwnProps.toObject(arg(args, 0)).let { if (it is String) Terms.toObjectLike(it) ?: it else it }
         for (i in 1 until args.size) {
             val src = args[i]
             if (src == null || src === JsUndefined) continue
@@ -168,7 +169,7 @@ internal class JsObjectConstructor : JsFunction() {
     }
 
     private fun getPrototypeOf(context: Context, args: Array<Any?>): Any? =
-        (OwnProps.toObject(arg(args, 0)) as? ObjectLike)?.prototype
+        (OwnProps.toObject(arg(args, 0)).let { if (it is String) Terms.toObjectLike(it) else it } as? ObjectLike)?.prototype
 
     private fun setPrototypeOf(context: Context, args: Array<Any?>): Any? {
         val o = arg(args, 0)

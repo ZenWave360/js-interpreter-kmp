@@ -30,6 +30,21 @@ internal object Interpreter {
 
     private val EMPTY_ARGS = arrayOf<Any?>()
 
+    /**
+     * The `empty` completion value of statements (§6.2.4): declarations, `;`, `break` / `continue`, an
+     * empty block. Never escapes a statement list: if / loops / switch / try / the program turn it into
+     * `undefined` (UpdateEmpty). Kotlin `null` is JS `null`, so it cannot double as `empty`.
+     */
+    private object Empty {
+        override fun toString(): String = "<empty>"
+    }
+
+    /** UpdateEmpty(completion, undefined). */
+    private fun orUndefined(v: Any?): Any? = if (v === Empty) JsUndefined else v
+
+    /** Loop body completion [v] folded into the loop value [current] (§14.7.1.1 LoopContinues / UpdateEmpty). */
+    private fun loopValue(v: Any?, current: Any?): Any? = if (v === Empty) current else v
+
     //=== call helpers =================================================================================================
 
     /**
@@ -115,11 +130,14 @@ internal object Interpreter {
     }
 
     private fun evalAssignExpr(node: Node, context: CoreContext): Any? {
-        val lhs = node[0]
+        // QUIRK Q547 (fixed): a parenthesized simple target `(x) = 1` / `(o.p) += 1` is the same Reference
+        // (§13.15.1, no NamedEvaluation); upstream threw "cannot set on PAREN_EXPR"
+        val lhs = PropertyAccess.unwrapParens(node[0])
+        val covered = lhs !== node[0]
         val operator = node[1].token.type
         if (operator == TokenType.PIPE_PIPE_EQ || operator == TokenType.AMP_AMP_EQ || operator == TokenType.QUES_QUES_EQ) {
             val result = PropertyAccess.logicalCompound(lhs, context, operator, node[2])
-            if (lhs.type == NodeType.REF_EXPR) nameAnonymousFunction(node[2], result, lhs.text)
+            if (lhs.type == NodeType.REF_EXPR && !covered) nameAnonymousFunction(node[2], result, lhs.text)
             return result
         }
         if (operator == TokenType.EQ) {
@@ -137,7 +155,7 @@ internal object Interpreter {
             }
             // the LHS Reference (base + computed key) evaluates before the RHS
             val result = PropertyAccess.assign(lhs, context, node[2])
-            if (lhs.type == NodeType.REF_EXPR) nameAnonymousFunction(node[2], result, lhs.text)
+            if (lhs.type == NodeType.REF_EXPR && !covered) nameAnonymousFunction(node[2], result, lhs.text)
             return result
         }
         return PropertyAccess.compound(lhs, context, operator, node[2])
@@ -147,6 +165,14 @@ internal object Interpreter {
      * Binds each leaf of a destructuring [pattern] from [source]: declarations when [bindScope] is
      * non-null, assignments (`update` / PutValue) otherwise. Defaults fire on `undefined` only.
      */
+    /** The pre-evaluated Reference of an assignment-pattern element that is a member expression, else `null`. */
+    private fun memberTargetSite(target: Node, bindScope: BindScope?, context: CoreContext): Any? {
+        if (bindScope != null) return null
+        val t = PropertyAccess.unwrapParens(target)
+        if (t.type != NodeType.REF_DOT_EXPR && t.type != NodeType.REF_BRACKET_EXPR) return null
+        return PropertyAccess.resolveAssignmentTarget(t, context)
+    }
+
     private fun destructurePattern(pattern: Node, context: CoreContext, bindScope: BindScope?, source: Any?, initialized: Boolean) {
         // §13.3.3.5: GetIterator / RequireObjectCoercible both fail for null and undefined
         if (source == null || source === JsUndefined) throw JsErrorException.typeError("cannot destructure $source")
@@ -161,19 +187,31 @@ internal object Interpreter {
                     val elem = pattern[i]
                     val first = elem[0]
                     if (first.isToken && first.token.type == TokenType.DOT_DOT_DOT) {
+                        // QUIRK Q551 (fixed): a member-expression assignment target is evaluated before
+                        // the iterator is stepped (§13.15.5.5), so its throw closes the iterator
+                        val site = memberTargetSite(elem[1], bindScope, context)
+                        if (context.isError()) {
+                            abrupt = true
+                            break
+                        }
                         val rest = JsArray()
                         while (iter.hasNext()) rest.list.add(iter.next())
-                        bindTarget(elem[1], context, bindScope, rest, initialized)
+                        if (site != null) PropertyAccess.writeResolvedTarget(site, rest, context) else bindTarget(elem[1], context, bindScope, rest, initialized)
                         break
                     } else if (first.isToken && first.token.type == TokenType.COMMA) {
                         if (iter.hasNext()) iter.next()
                     } else {
+                        val site = memberTargetSite(first, bindScope, context)
+                        if (context.isError()) {
+                            abrupt = true
+                            break
+                        }
                         var v: Any? = JsUndefined
                         if (iter.hasNext()) {
                             val temp = iter.next()
                             if (temp !== JsUndefined) v = temp
                         }
-                        bindTarget(first, context, bindScope, v, initialized)
+                        if (site != null) PropertyAccess.writeResolvedTarget(site, v, context) else bindTarget(first, context, bindScope, v, initialized)
                     }
                     if (context.isError()) {
                         abrupt = true
@@ -330,27 +368,34 @@ internal object Interpreter {
         // function declarations are bound before any statement runs (and skipped below, so property
         // writes made on the hoisted function survive)
         hoistFunctionDeclarations(node, context)
-        var blockResult: Any? = null
+        var blockResult: Any? = Empty
         try {
             for (i in 0 until node.size) {
                 val child = node[i]
                 if (child.type == NodeType.STATEMENT) {
                     if (isFunctionDeclarationStatement(child)) continue
-                    blockResult = eval(child, context)
+                    val v = eval(child, context)
+                    // QUIRK Q533 (fixed): StatementList completion = last non-empty value (§14.2.2), also
+                    // carried through a break / continue (UpdateEmpty); upstream had no `empty`
+                    if (v !== Empty) blockResult = v
                     if (context.isStopped()) break
                 }
             }
         } finally {
             context.exitScope()
         }
-        return if (context.isStopped()) context.returnValue else blockResult
+        return if (context.isStopped() && context.exitType == ExitType.RETURN) context.returnValue else blockResult
     }
 
-    private fun evalBreakStmt(node: Node, context: CoreContext): Any? =
+    private fun evalBreakStmt(node: Node, context: CoreContext): Any? {
         context.stopAndBreak(if (node.size > 1 && node[1].isToken && node[1].token.type == TokenType.IDENT) node[1].text else null)
+        return Empty
+    }
 
-    private fun evalContinueStmt(node: Node, context: CoreContext): Any? =
+    private fun evalContinueStmt(node: Node, context: CoreContext): Any? {
         context.stopAndContinue(if (node.size > 1 && node[1].isToken && node[1].token.type == TokenType.IDENT) node[1].text else null)
+        return Empty
+    }
 
     private fun evalLabelledStmt(node: Node, context: CoreContext): Any? {
         val result = eval(node[2], context)
@@ -434,11 +479,13 @@ internal object Interpreter {
     }
 
     private fun invokeCallable(o: Any?, receiver: Any?, fnArgsNode: Node?, newKeyword: Boolean, node: Node, context: CoreContext): Any? {
-        if (o !is JsCallable) throw JsErrorException.notAFunction(node)
-        if (newKeyword && !o.isConstructable()) throw JsErrorException.typeError("${node.textIncludingWhitespace} is not a constructor")
+        // QUIRK Q542 (fixed): the arguments are evaluated before the callee is checked callable /
+        // constructor (§13.3.6.1 EvaluateCall, §13.3.5.1 EvaluateNew); upstream threw first
         val args = evalCallArgs(fnArgsNode, context)
         // an argument that threw means there is no call to make
         if (context.isError()) return JsUndefined
+        if (o !is JsCallable) throw JsErrorException.notAFunction(node)
+        if (newKeyword && !o.isConstructable()) throw JsErrorException.typeError("${node.textIncludingWhitespace} is not a constructor")
         if (o.isExternal()) marshalExternalArgs(args)
         var newInstance: JsObject? = null
         var result: Any?
@@ -535,44 +582,27 @@ internal object Interpreter {
     private fun evalFnTaggedTemplate(node: Node, context: CoreContext): Any? {
         val callableNode = node[0]
         val tpl = node[1]
-        val cooked = JsArray()
-        val raw = JsArray()
+        // QUIRK Q550 (fixed): §13.3.11.1 order: the tag, then the template object, then the substitutions;
+        // the template object is per site and realm (GetTemplateObject, §13.2.8.4: same object on every
+        // evaluation), frozen, with a frozen non-enumerable `raw`. Upstream built fresh mutable arrays
+        // after evaluating the substitutions.
+        val o = PropertyAccess.getCallable(callableNode, context)
+        val receiver = context.callReceiver
+        if (o === PropertyAccess.SHORT_CIRCUITED) return PropertyAccess.SHORT_CIRCUITED
+        if (context.isError()) return JsUndefined
+        val templateObject = context.root.engine.intrinsic(tpl) { templateObject(tpl) }
         val substitutions = ArrayList<Any?>()
-        var cookedSeg: Any? = ""
-        var rawSeg = ""
         for (i in 0 until tpl.size) {
             val child = tpl[i]
-            if (child.isToken) {
-                when (child.token.type) {
-                    TokenType.T_STRING -> {
-                        val text = child.token.rawText
-                        rawSeg = JsLexer.rawTemplate(text)
-                        cookedSeg = JsLexer.cookTemplate(text) ?: JsUndefined
-                    }
-                    TokenType.DOLLAR_L_CURLY -> {
-                        cooked.list.add(cookedSeg)
-                        raw.list.add(rawSeg)
-                        cookedSeg = ""
-                        rawSeg = ""
-                    }
-                    else -> {} // BACKTICK, R_CURLY
-                }
-            } else if (child.type == NodeType.EXPR_LIST || child.type == NodeType.EXPR) {
+            if (!child.isToken && (child.type == NodeType.EXPR_LIST || child.type == NodeType.EXPR)) {
                 val value = eval(child, context)
                 if (context.isError()) return JsUndefined
                 substitutions.add(value)
             }
         }
-        cooked.list.add(cookedSeg)
-        raw.list.add(rawSeg)
-        cooked.putMember("raw", raw)
-        val o = PropertyAccess.getCallable(callableNode, context)
-        val receiver = context.callReceiver
-        if (o === PropertyAccess.SHORT_CIRCUITED) return PropertyAccess.SHORT_CIRCUITED
-        if (context.isError()) return JsUndefined
         if (o !is JsCallable) throw JsErrorException.notAFunction(callableNode)
         val args = arrayOfNulls<Any?>(substitutions.size + 1)
-        args[0] = cooked
+        args[0] = templateObject
         for (i in substitutions.indices) args[i + 1] = substitutions[i]
         if (o.isExternal()) marshalExternalArgs(args)
         val result: Any?
@@ -591,6 +621,38 @@ internal object Interpreter {
     }
 
     /** Call arguments (with spread) of an FN_CALL_ARGS node; an argument that throws ends the list. */
+    /** GetTemplateObject body: cooked strings (undefined for an invalid escape) + frozen `raw`. */
+    private fun templateObject(tpl: Node): JsArray {
+        val cooked = JsArray()
+        val raw = JsArray()
+        var cookedSeg: Any? = ""
+        var rawSeg = ""
+        for (i in 0 until tpl.size) {
+            val child = tpl[i]
+            if (!child.isToken) continue
+            when (child.token.type) {
+                TokenType.T_STRING -> {
+                    val text = child.token.rawText
+                    rawSeg = JsLexer.rawTemplate(text)
+                    cookedSeg = JsLexer.cookTemplate(text) ?: JsUndefined
+                }
+                TokenType.DOLLAR_L_CURLY -> {
+                    cooked.list.add(cookedSeg)
+                    raw.list.add(rawSeg)
+                    cookedSeg = ""
+                    rawSeg = ""
+                }
+                else -> {} // BACKTICK, R_CURLY
+            }
+        }
+        cooked.list.add(cookedSeg)
+        raw.list.add(rawSeg)
+        raw.setFrozen(true)
+        cooked.defineOwn("raw", raw, 0)
+        cooked.setFrozen(true)
+        return cooked
+    }
+
     private fun evalCallArgs(fnArgsNode: Node?, context: CoreContext): Array<Any?> {
         val argsCount = fnArgsNode?.size ?: 0
         if (argsCount == 0) return EMPTY_ARGS
@@ -647,6 +709,16 @@ internal object Interpreter {
         return second.isToken && second.token.type == TokenType.IDENT
     }
 
+    /** [stmt] sits in a block or case clause (not a script / function body statement list). */
+    private fun isBlockLevel(stmt: Node): Boolean {
+        val p = stmt.parent ?: return false
+        return when (p.type) {
+            NodeType.CASE_BLOCK, NodeType.DEFAULT_BLOCK -> true
+            NodeType.BLOCK -> p.parent?.type.let { it != NodeType.FN_EXPR && it != NodeType.FN_ARROW_EXPR }
+            else -> false
+        }
+    }
+
     private fun evalFnExpr(node: Node, context: CoreContext): Any? {
         // shorthand method (`{ m() {} }`): FN_EXPR[FN_DECL_ARGS, BLOCK]
         if (node.first().type == NodeType.FN_DECL_ARGS) return JsFunctionNode(false, node, fnArgs(node.first()), node.last(), context)
@@ -658,7 +730,10 @@ internal object Interpreter {
             if (node.parent?.type == NodeType.STATEMENT) {
                 val fn = JsFunctionNode(false, node, fnArgs(node[2]), node.last(), context)
                 fn.name = name
-                context.put(name, fn)
+                // QUIRK Q541 (fixed): in strict code a function declared in a block / case clause is
+                // block-scoped (§14.2.2, the Annex B.3.3 var hoisting is sloppy only); upstream always
+                // bound it at function level
+                if (context.strict && isBlockLevel(node.parent!!)) context.declare(name, fn, BindScope.LET, true) else context.put(name, fn)
                 return fn
             }
             return JsFunctionNode(false, node, fnArgs(node[2]), node.last(), context, name)
@@ -690,7 +765,7 @@ internal object Interpreter {
         context.enterScope(ContextScope.LOOP_INIT, node)
         instantiateLexicalScope(node, context)
         val forBody = node.last()
-        var forResult: Any? = null
+        var forResult: Any? = JsUndefined
         var enteredBodyScope = false
         try {
             if (node[2].token.type == TokenType.SEMI || node[3].token.type == TokenType.SEMI) {
@@ -716,7 +791,7 @@ internal object Interpreter {
                     eval(node[2], context)
                 }
                 // an abrupt init skips the loop (the test must not run and overwrite the error)
-                if (context.isStopped()) return null
+                if (context.isStopped()) return Empty
                 val semi1 = if (noInit) 2 else 3
                 val forTest = if (node[semi1 + 1].token.type == TokenType.SEMI) null else node[semi1 + 1]
                 val semi2 = if (forTest == null) semi1 + 1 else semi1 + 2
@@ -738,7 +813,7 @@ internal object Interpreter {
                         for (k in loopVarNames.indices) context.declare(loopVarNames[k], carry[k], loopVarScope, true)
                         val forCondition = if (forTest == null) true else eval(forTest, context)
                         if (context.isStopped() || !Terms.isTruthy(forCondition)) break
-                        forResult = eval(forBody, context)
+                        forResult = loopValue(eval(forBody, context), forResult)
                         if (context.isStopped()) {
                             if (context.isContinuing() && targetsStatement(context, node)) context.reset() else break
                         }
@@ -765,7 +840,7 @@ internal object Interpreter {
                             val forCondition = eval(forTest, context)
                             if (context.isStopped() || !Terms.isTruthy(forCondition)) break
                         }
-                        forResult = eval(forBody, context)
+                        forResult = loopValue(eval(forBody, context), forResult)
                         if (context.isStopped()) {
                             if (context.isContinuing() && targetsStatement(context, node)) context.reset() else break
                         }
@@ -775,7 +850,7 @@ internal object Interpreter {
             } else { // for-in / for-of
                 val isIn = node[3].token.type == TokenType.IN
                 val forObject = eval(node[4], context)
-                if (context.isStopped()) return null
+                if (context.isStopped()) return Empty
                 var bindScope: BindScope?
                 var bindings: Node
                 if (node[2].type == NodeType.VAR_STMT) {
@@ -812,7 +887,7 @@ internal object Interpreter {
                         }
                         evalAssign(bindings, context, bindScope, kv.key, true)
                         // an abrupt binding (throwing getter / setter) skips the body
-                        if (!context.isStopped()) forResult = eval(forBody, context)
+                        if (!context.isStopped()) forResult = loopValue(eval(forBody, context), forResult)
                         if (isLetOrConst && enteredBodyScope) {
                             context.exitScope()
                             enteredBodyScope = false
@@ -835,7 +910,7 @@ internal object Interpreter {
                         }
                         try {
                             evalAssign(bindings, context, bindScope, varValue, true)
-                            if (!context.isStopped()) forResult = eval(forBody, context)
+                            if (!context.isStopped()) forResult = loopValue(eval(forBody, context), forResult)
                         } catch (e: RuntimeException) {
                             // an engine error in the binding or body: IteratorClose, the error wins
                             if (e !is FlowControlSignal) iter.close(context, true)
@@ -870,8 +945,8 @@ internal object Interpreter {
     private fun evalIfStmt(node: Node, context: CoreContext): Any? {
         val condition = eval(node[2], context)
         // an abrupt test skips both branches
-        if (context.isStopped()) return null
-        return if (Terms.isTruthy(condition)) eval(node[4], context) else if (node.size > 5) eval(node[6], context) else null
+        if (context.isStopped()) return Empty
+        return orUndefined(if (Terms.isTruthy(condition)) eval(node[4], context) else if (node.size > 5) eval(node[6], context) else Empty)
     }
 
     private fun evalInstanceOfExpr(node: Node, context: CoreContext): Any? {
@@ -879,7 +954,51 @@ internal object Interpreter {
         if (context.isError()) return JsUndefined
         val rhs = eval(node[2], context)
         if (context.isError()) return JsUndefined
-        return Terms.instanceOf(lhs, rhs)
+        return instanceofOperator(lhs, rhs, context)
+    }
+
+    /**
+     * InstanceofOperator (§13.10.2): `@@hasInstance` first, else OrdinaryHasInstance.
+     * QUIRK Q548 (fixed): upstream ignored `@@hasInstance`, returned false (no TypeError) for a
+     * non-object / non-callable right side or a non-object `prototype`, and compared boxed values by class.
+     */
+    fun instanceofOperator(v: Any?, target: Any?, context: CoreContext): Any? {
+        if (target !is ObjectLike) {
+            // raw host callables (not JS objects) keep the legacy class check
+            if (target is JsCallable) return Terms.instanceOf(v, target)
+            throw JsErrorException.typeError("Right-hand side of 'instanceof' is not an object")
+        }
+        val h = target.getMember("@@hasInstance", target, context)
+        if (context.isError()) return JsUndefined
+        if (h != null && h !== JsUndefined) {
+            if (h !is JsCallable) throw JsErrorException.typeError("Symbol.hasInstance is not callable")
+            val callContext = CoreContext(context, null, arrayOf(v))
+            val r = JsFunctionPrototype.invoke(h, callContext, target, arrayOf(v))
+            if (callContext.isError()) {
+                context.updateFrom(callContext)
+                return JsUndefined
+            }
+            return Terms.isTruthy(r)
+        }
+        if (target !is JsCallable) throw JsErrorException.typeError("Right-hand side of 'instanceof' is not callable")
+        return ordinaryHasInstance(target, v, context)
+    }
+
+    /** OrdinaryHasInstance (§7.3.21); `undefined` when a getter threw (pending on [context]). */
+    fun ordinaryHasInstance(c: Any?, o: Any?, context: CoreContext): Any? {
+        if (c !is JsCallable) return false
+        if (c is JsFunctionPrototype.BoundFunction) return instanceofOperator(o, c.target, context)
+        if (o !is ObjectLike) return false
+        val cl = c as? ObjectLike ?: return Terms.instanceOf(o, c)
+        val p = cl.getMember("prototype", cl, context)
+        if (context.isError()) return JsUndefined
+        if (p !is ObjectLike) throw JsErrorException.typeError("Function has non-object prototype in instanceof check")
+        var cur = o.prototype
+        while (cur != null) {
+            if (cur === p) return true
+            cur = cur.prototype
+        }
+        return false
     }
 
     private fun evalInExpr(node: Node, context: CoreContext): Any? {
@@ -1226,7 +1345,12 @@ internal object Interpreter {
 
     //=== program, statements, errors ==================================================================================
 
-    private fun evalProgram(node: Node, context: CoreContext): Any? {
+    /**
+     * [hostCompletion]: karate host convention for `JsEngine.eval` results: a `var` statement completes with
+     * its last initializer value and a script of only function declarations with its last function. Off
+     * for the JS `eval` function (spec completion values, §16.1.6).
+     */
+    fun evalProgram(node: Node, context: CoreContext, hostCompletion: Boolean = true): Any? {
         // resolved before hoisting: functions created here capture the strictness via their declaring context
         if (!context.strict && hasUseStrictDirective(node)) context.strict = true
         // program-scope slot frame: let/const confined to nested blocks / for-inits at top level
@@ -1243,14 +1367,22 @@ internal object Interpreter {
         if (lexical !== LexicalScope.NONE) lexical.instantiateGlobal(context)
         // QUIRK Q241 (fixed): upstream declared a var only when its statement ran
         for (name in LexicalScope.varNames(node)) {
-            if (context.resolve(name) == null) context.put(name, JsUndefined)
+            if (context.resolve(name) == null && context.globalObjectSlot(name) == null) context.put(name, JsUndefined)
         }
         hoistFunctionDeclarations(node, context)
+        if (hostCompletion && context.bindings === context.root.engine.bindings) {
+            // QUIRK Q536 (fixed): script-level var / function bindings are non-configurable global object
+            // properties (§9.1.1.4.17-18, `delete x` is false); eval code's stay configurable
+            for (name in LexicalScope.varNames(node)) makeGlobalBindingPermanent(name, context)
+            for (i in 0 until node.size) {
+                if (isFunctionDeclarationStatement(node[i])) makeGlobalBindingPermanent(node[i].first()[1].text, context)
+            }
+        }
         // a FunctionDeclaration completes empty; karate convention: a script of only declarations
         // evaluates to its last function
-        var progResult: Any? = null
+        var progResult: Any? = Empty
         var anyNonDecl = false
-        var lastFnDecl: Any? = null
+        var lastFnDecl: Any? = JsUndefined
         for (i in 0 until node.size) {
             val child = node[i]
             if (child.isEof) break
@@ -1258,11 +1390,11 @@ internal object Interpreter {
                 lastFnDecl = context.get(child.first()[1].text)
                 continue
             }
-            progResult = eval(child, context)
+            progResult = loopValue(if (child.type == NodeType.STATEMENT) evalStatement(child, context, hostCompletion) else eval(child, context), progResult)
             anyNonDecl = true
             if (context.isError()) throw errorAsException(context, child)
         }
-        return if (anyNonDecl) progResult else lastFnDecl
+        return if (anyNonDecl || !hostCompletion) orUndefined(progResult) else lastFnDecl
     }
 
     /**
@@ -1327,7 +1459,11 @@ internal object Interpreter {
             context.argumentsForRead()?.let { return it }
             // arrow frame with no enclosing function: ordinary resolution
         }
-        val s = context.resolve(varName) ?: throw JsErrorException.referenceError("$varName is not defined")
+        val s = context.resolve(varName)
+        if (s == null) {
+            val gs = context.globalObjectSlot(varName) ?: throw JsErrorException.referenceError("$varName is not defined")
+            return gs.read(context.root.thisObject, context)
+        }
         return context.readSlot(s, varName)
     }
 
@@ -1342,11 +1478,20 @@ internal object Interpreter {
         return context.stopAndReturn(JsUndefined)
     }
 
-    private fun evalStatement(stmt: Node, context: CoreContext): Any? {
+    private fun makeGlobalBindingPermanent(name: String, context: CoreContext) {
+        val s = context.root.engine.bindings.getSlot(name) ?: return
+        if (s.scope != null || s.attrsExplicit || s.hidden || s.tombstoned) return
+        s.attrs = Attrs.WRITABLE or Attrs.ENUMERABLE
+        s.attrsExplicit = true
+    }
+
+    private fun evalStatement(stmt: Node, context: CoreContext, declValue: Boolean = false): Any? {
         val node = stmt.first()
-        if (node.isToken && node.token.type == TokenType.SEMI) return null // empty statement
+        if (node.isToken && node.token.type == TokenType.SEMI) return Empty // empty statement
         try {
-            return eval(node, context)
+            val v = eval(node, context)
+            // declarations complete empty (§14.3.1.2, §15.2.6)
+            return if ((node.type == NodeType.VAR_STMT && !declValue) || isFunctionDeclarationStatement(stmt)) Empty else v
         } catch (e: Exception) {
             // budget exhaustion: located at the innermost statement running when it ran out (J.019)
             if (e is JsBudgetExceededException && e.line == 0) {
@@ -1377,7 +1522,7 @@ internal object Interpreter {
     private fun evalSwitchStmt(node: Node, context: CoreContext): Any? {
         val switchValue = eval(node[2], context)
         // an abrupt discriminant skips the body
-        if (context.isStopped()) return null
+        if (context.isStopped()) return Empty
         // §14.12.9: cases tested in source order; `default` (anywhere) entered only if none matched
         val clauses = ArrayList<Node>()
         var defaultAt = -1
@@ -1394,7 +1539,7 @@ internal object Interpreter {
         // §14.12.11: the whole CaseBlock (case expressions included) runs in one declarative environment
         context.enterScope(ContextScope.BLOCK, node)
         instantiateLexicalScope(node, context)
-        var result: Any? = null
+        var result: Any? = JsUndefined
         try {
             for (clause in clauses) hoistFunctionDeclarations(clause, context)
             var enterAt = -1
@@ -1402,7 +1547,7 @@ internal object Interpreter {
                 if (i == defaultAt) continue
                 val caseNode = clauses[i]
                 val caseValue = eval(caseNode[1], context)
-                if (context.isStopped()) return null
+                if (context.isStopped()) return Empty
                 // CaseClauseIsSelected: IsStrictlyEqual (NaN matches nothing)
                 if (Terms.strictEq(switchValue, caseValue)) {
                     enterAt = i
@@ -1410,14 +1555,14 @@ internal object Interpreter {
                 }
             }
             if (enterAt < 0) enterAt = defaultAt
-            if (enterAt < 0) return null
+            if (enterAt < 0) return result
             for (i in enterAt until clauses.size) {
                 val clause = clauses[i]
                 // CASE_BLOCK: [CASE, expr, COLON, stmt...]; DEFAULT_BLOCK: [DEFAULT, COLON, stmt...]
                 for (j in (if (clause.type == NodeType.CASE_BLOCK) 3 else 2) until clause.size) {
                     val stmt = clause[j]
                     if (isFunctionDeclarationStatement(stmt)) continue // hoisted above
-                    result = eval(stmt, context)
+                    result = loopValue(eval(stmt, context), result)
                     if (context.isStopped()) return result
                 }
             }
@@ -1524,7 +1669,7 @@ internal object Interpreter {
             val savedAuthoredColumn = context.errorAuthoredColumn
             if (savedExit != null) context.reset()
             context.enterScope(ContextScope.BLOCK, node)
-            try {
+            val finallyValue = try {
                 eval(finallyBlock, context)
             } finally {
                 context.exitScope()
@@ -1535,9 +1680,11 @@ internal object Interpreter {
                 if (savedExit != null) {
                     context.restoreCompletion(savedExit, savedLabel, savedReturn, savedError, savedAuthored, savedAuthoredLine, savedAuthoredColumn)
                 }
+            } else {
+                tryValue = finallyValue
             }
         }
-        return tryValue
+        return orUndefined(tryValue)
     }
 
     private fun evalVarStmt(node: Node, context: CoreContext): Any? {
@@ -1575,14 +1722,14 @@ internal object Interpreter {
         context.enterScope(ContextScope.LOOP_INIT, node)
         val whileBody = node.last()
         val whileExpr = node[2]
-        var whileResult: Any? = null
+        var whileResult: Any? = JsUndefined
         try {
             while (true) {
                 checkInterrupted(context)
                 val whileCondition = eval(whileExpr, context)
                 // an abrupt test skips the body
                 if (context.isStopped() || !Terms.isTruthy(whileCondition)) break
-                whileResult = eval(whileBody, context)
+                whileResult = loopValue(eval(whileBody, context), whileResult)
                 if (context.isStopped()) {
                     if (context.isContinuing() && targetsStatement(context, node)) context.reset() else break
                 }
@@ -1598,11 +1745,11 @@ internal object Interpreter {
         context.enterScope(ContextScope.LOOP_INIT, node)
         val doBody = node[1]
         val doExpr = node[4]
-        var doResult: Any? = null
+        var doResult: Any? = JsUndefined
         try {
             while (true) {
                 checkInterrupted(context)
-                doResult = eval(doBody, context)
+                doResult = loopValue(eval(doBody, context), doResult)
                 if (context.isStopped()) {
                     if (context.isContinuing() && targetsStatement(context, node)) context.reset() else break
                 }

@@ -109,22 +109,22 @@ internal class JsFunctionTest : EvalSupport() {
 
     @Test
     fun functionArguments() {
-        assertEquals(listOf(1, 2), list(eval("var a = function(){ return arguments }; a(1, 2)")))
+        assertEquals(listOf(1, 2), list(eval("var a = function(){ return arguments }; [...a(1, 2)]")))
     }
 
     @Test
     fun functionCallSpread() {
-        assertEquals(listOf(1, 2), list(eval("var a = function(){ return arguments }; var b = [1, 2]; a(...b)")))
+        assertEquals(listOf(1, 2), list(eval("var a = function(){ return arguments }; var b = [1, 2]; [...a(...b)]")))
     }
 
     @Test
     fun arrowReadsEnclosingFunctionArguments() {
-        assertEquals(listOf(1, 2), list(eval("function f(){ var g = () => arguments; return g('x') }\nf(1, 2)")))
+        assertEquals(listOf(1, 2), list(eval("function f(){ var g = () => arguments; return [...g('x')] }\nf(1, 2)")))
     }
 
     @Test
     fun nestedArrowReadsEnclosingFunctionArguments() {
-        assertEquals(listOf(7), list(eval("function f(){ var g = () => () => arguments; return g('x')('y') }\nf(7)")))
+        assertEquals(listOf(7), list(eval("function f(){ var g = () => () => arguments; return [...g('x')('y')] }\nf(7)")))
     }
 
     @Test
@@ -139,7 +139,7 @@ internal class JsFunctionTest : EvalSupport() {
 
     @Test
     fun arrowArgumentsCalledAfterEnclosingReturns() {
-        assertEquals(listOf(3, 4), list(eval("function f(){ return () => arguments }\nf(3, 4)()")))
+        assertEquals(listOf(3, 4), list(eval("function f(){ return () => arguments }\n[...f(3, 4)()]")))
     }
 
     @Test

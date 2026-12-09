@@ -56,7 +56,8 @@ internal abstract class JsFunction : JsObject(null, JsFunctionPrototype), JsCall
     /** The object `new` uses as the instance prototype; created on first access with `constructor` pointing back. */
     fun getFunctionPrototype(): JsObject =
         functionPrototype ?: JsObject().also {
-            it.putMember("constructor", this)
+            // QUIRK Q538 (fixed): `constructor` is non-enumerable (§10.2.5 MakeConstructor)
+            it.defineOwn("constructor", this, Attrs.WRITABLE or Attrs.CONFIGURABLE)
             functionPrototype = it
         }
 

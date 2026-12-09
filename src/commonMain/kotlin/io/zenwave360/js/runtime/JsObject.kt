@@ -342,6 +342,12 @@ internal open class JsObject(
         s.tombstoned = false
     }
 
+    /** Installs [slot] as the own property of its name (replacing any). */
+    protected fun putSlot(slot: PropertySlot) {
+        val map = props ?: LinkedHashMap<String, PropertySlot>().also { props = it }
+        map[slot.name] = slot
+    }
+
     /** Accessor-descriptor write: installs or updates an [AccessorSlot], replacing a prior data slot. */
     fun defineOwnAccessor(name: String, getter: JsCallable?, setter: JsCallable?, attrs: Int) {
         val map = props ?: LinkedHashMap<String, PropertySlot>().also { props = it }

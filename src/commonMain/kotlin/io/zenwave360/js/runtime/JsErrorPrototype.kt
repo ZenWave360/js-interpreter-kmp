@@ -18,10 +18,9 @@ internal class JsErrorPrototype private constructor(
     init {
         install("name", typeName)
         installConstructor(typeName)
-        if (isRoot) {
-            install("message", "")
-            install("toString", 0, JsCallable(::toStringMethod))
-        }
+        // QUIRK Q537 (fixed): every NativeError prototype has its own `message` "" (§20.5.6.3.2), not only Error's
+        install("message", "")
+        if (isRoot) install("toString", 0, JsCallable(::toStringMethod))
     }
 
     override fun toString(): String = "$typeName.prototype"

@@ -118,6 +118,8 @@ import io.zenwave360.js.parser.TokenType.WHILE
 internal class JsParser(
     source: Source,
     errorRecovery: Boolean = false,
+    /** Parse as strict code from the start (eval code called directly from strict code, §19.2.1.1). */
+    private val initialStrict: Boolean = false,
 ) : BaseParser(source, JsLexer.tokenize(source), errorRecovery) {
 
     constructor(text: String, errorRecovery: Boolean = false) : this(Source(text), errorRecovery)
@@ -180,7 +182,7 @@ internal class JsParser(
         exit()
         // Spec early errors: one post-parse descent runs every per-node check. A new early-error rule means
         // a per-node helper called from `earlyErrors`, never another whole-tree walk.
-        if (!errorRecoveryEnabled) earlyErrors(program, strict = false, inPattern = false, labels = null)
+        if (!errorRecoveryEnabled) earlyErrors(program, strict = initialStrict, inPattern = false, labels = null)
         return program
     }
 
