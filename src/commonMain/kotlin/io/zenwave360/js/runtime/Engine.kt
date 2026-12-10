@@ -197,6 +197,35 @@ internal class Engine {
         }
     }
 
+    /**
+     * Evaluates [text] in its own top-level scope (child of the global one): its `var` / `let` / `const` /
+     * function declarations stay in that scope, so two scripts can declare the same names; built-ins, host
+     * globals and earlier global declarations stay visible. Returns the top-level function declarations
+     * (source order) that still hold a function after the run, bound to that scope.
+     */
+    fun evalScoped(text: String, sourceName: String): Map<String, JsCallable> {
+        val program = parse(Source(text, sourceName))
+        val names = LinkedHashSet<String>()
+        for (i in 0 until program.size) {
+            val stmt = program[i]
+            if (Interpreter.isFunctionDeclarationStatement(stmt)) names.add(stmt.first()[1].text)
+        }
+        val local = BindingsStore()
+        try {
+            budgeted {
+                root.evalId++
+                val parent = CoreContext(root, null, -1, Node(NodeType.ROOT), ContextScope.GLOBAL, bindings)
+                val context = CoreContext(root, parent, 0, program, ContextScope.GLOBAL, local)
+                Interpreter.eval(program, context)
+            }
+        } catch (e: Throwable) {
+            throw hostFacing(e, program)
+        }
+        val out = LinkedHashMap<String, JsCallable>()
+        for (n in names) (local.getMember(n) as? JsCallable)?.let { out[n] = it }
+        return out
+    }
+
     /** [eval] for the public API: the raw JS completion value (the caller converts with [bridge]). */
     fun evalForHost(text: String, sourceName: String): Any? = evalInternal(parse(Source(text, sourceName)), null, false)
 

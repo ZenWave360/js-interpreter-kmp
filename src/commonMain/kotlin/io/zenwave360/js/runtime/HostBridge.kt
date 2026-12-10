@@ -327,6 +327,19 @@ internal class HostFunctionHandle(private val engine: Engine, val fn: JsCallable
 
     override fun call(args: List<Any?>): Any? = engine.callFromHost(fn, args)
 
+    override fun callWithThis(thisValue: Any?, vararg args: Any?): Any? =
+        engine.callFromHost(fn, thisValue, args.asList(), Engine.ResultMode.VIEW)
+
+    override fun callHelper(vararg args: Any?): Any? = engine.callFromHost(fn, Engine.NO_THIS, args.asList(), Engine.ResultMode.HELPER)
+
+    override fun callHelperWithThis(thisValue: Any?, vararg args: Any?): Any? =
+        engine.callFromHost(fn, thisValue, args.asList(), Engine.ResultMode.HELPER)
+
+    override fun callRaw(vararg args: Any?): Any? = engine.callFromHost(fn, Engine.NO_THIS, args.asList(), Engine.ResultMode.RAW)
+
+    override fun callRawWithThis(thisValue: Any?, vararg args: Any?): Any? =
+        engine.callFromHost(fn, thisValue, args.asList(), Engine.ResultMode.RAW)
+
     override fun toString(): String = "function $name"
 }
 

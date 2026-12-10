@@ -139,6 +139,34 @@ public class JsEngine {
         engine.callFromHost(name, thisValue, args.asList(), Engine.ResultMode.RAW)
 
     /**
+     * The global [name] as a callable handle (see [JsFunctionHandle] for its `call*` methods); `null` when
+     * unbound or not a function. The handle keeps that function even if the global is reassigned later.
+     */
+    public fun getFunction(name: String): JsFunctionHandle? = engine.bridge.toHost(engine.root.get(name)) as? JsFunctionHandle
+
+    /**
+     * Evaluates a script in its own top-level scope and returns its top-level `function` declarations by
+     * name (source order) as handles. The script's declarations (`function`, `var`, `let`, `const`) stay in
+     * that scope: nothing is added to the globals or to [functionNames], so scripts that declare the same
+     * names do not collide (one per template `{{{{js}}}}` block); calls between its own functions resolve
+     * within the script. Built-ins, [put] globals and globals declared by [eval] stay visible. Runs under
+     * the budgets; a syntax error or an uncaught throw is a [JsException].
+     */
+    @JvmOverloads
+    public fun evalFunctions(source: String, sourceName: String = "<eval>"): Map<String, JsFunctionHandle> {
+        val fns = try {
+            engine.evalScoped(source, sourceName)
+        } catch (e: ParserException) {
+            throw JsException(
+                e.message ?: "SyntaxError", e, "SyntaxError", e.message?.substringBefore('\n'), sourceName, e.line, e.column,
+            )
+        }
+        val out = LinkedHashMap<String, JsFunctionHandle>()
+        for ((name, fn) in fns) out[name] = engine.bridge.toHost(fn) as JsFunctionHandle
+        return out
+    }
+
+    /**
      * Names of the top-level `function` declarations evaluated so far by [eval], in first-declaration
      * order, whose global still holds a function. All names are listed (`_private` ones included: hosts
      * apply their own naming rules).

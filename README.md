@@ -34,6 +34,11 @@ engine.callHelper("cap", "ab", mapOf("hash" to mapOf("suffix" to "!")))  // "AB!
 engine.eval("function fullName(options) { return this.first + ' ' + this.last; }")
 engine.callHelperWithThis("fullName", mapOf("first" to "Ada", "last" to "Lovelace"), mapOf("hash" to emptyMap<String, Any?>()))  // "Ada Lovelace"
 
+// one scope per script (e.g. per template {{{{js}}}} block): same names in two scripts do not collide
+val helpers = engine.evalFunctions("function label() { return 'A:' + this.name; }", "a.hbs")
+helpers.getValue("label").callHelperWithThis(mapOf("name" to "Order"))    // "A:Order"
+engine.getFunction("cap")?.callHelper("x", mapOf("hash" to mapOf("suffix" to "!")))  // global function by reference
+
 // plain host values (new ArrayList / LinkedHashMap, recursively) instead of live views
 engine.eval("function rows() { return [{ id: 1 }, { id: 2 }]; }")
 engine.callRaw("rows")                         // [{id=1}, {id=2}]
@@ -47,6 +52,8 @@ Java: same API (`new JsEngine()`, `setMaxSteps`, `eval`, `call`, `callHelper`, .
 | `callHelper(name, ...args)` | `undefined` | helper rule: string / boolean / number / `null`, else JS `String(value)` |
 | `callRaw(name, ...args)` | `undefined` | plain `List` / `Map` copies; host objects passed in come back as the same instance; functions and cycles throw |
 | `callWithThis` / `callHelperWithThis` / `callRawWithThis(name, thisValue, ...args)` | `thisValue` (read-only view; arrows keep lexical `this`) | as above |
+
+The same calls exist on a `JsFunctionHandle` (from `getFunction(name)`, `evalFunctions(source)` or a returned function), without the name. A JS `Date` always reaches the host as epoch milliseconds (`Long`).
 
 - **Host → JS**: primitives, `Number`, `Map<String,*>` / `List<*>` as live read-only views (cycles OK, writes throw `TypeError`), `JsHostFunction`.
 - **JS → host**: `undefined`/`null` → `null`; integral numbers → `Int`/`Long`, else `Double`; arrays/objects/Map/Set → read-only views (compared by identity: copy them before `equals`); functions → `JsFunctionHandle`; Date → epoch millis.

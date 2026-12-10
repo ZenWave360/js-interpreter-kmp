@@ -17,6 +17,8 @@ public class JsEngine {
     public fun callRaw(name: String, vararg args: Any?): Any?                              // deep plain List/Map copies
     public fun callRawWithThis(name: String, thisValue: Any?, vararg args: Any?): Any?
     public fun functionNames(): List<String>
+    public fun getFunction(name: String): JsFunctionHandle?                                // global function by reference
+    @JvmOverloads public fun evalFunctions(source: String, sourceName: String = "<eval>"): Map<String, JsFunctionHandle>  // own scope per script
     public fun get(name: String): Any?
     public fun put(name: String, value: Any?)
     public fun remove(name: String)
@@ -24,7 +26,14 @@ public class JsEngine {
 
 public fun interface JsHostFunction { public fun call(args: List<Any?>): Any? }
 
-public interface JsFunctionHandle : JsHostFunction { public val name: String }
+public interface JsFunctionHandle : JsHostFunction {   // engine-implemented
+    public val name: String
+    public fun callWithThis(thisValue: Any?, vararg args: Any?): Any?
+    public fun callHelper(vararg args: Any?): Any?
+    public fun callHelperWithThis(thisValue: Any?, vararg args: Any?): Any?
+    public fun callRaw(vararg args: Any?): Any?
+    public fun callRawWithThis(thisValue: Any?, vararg args: Any?): Any?
+}
 
 public fun interface JsLogger { public fun log(message: String) }
 
