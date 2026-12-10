@@ -12,6 +12,10 @@ public class JsEngine {
     @JvmOverloads public fun eval(source: String, sourceName: String = "<eval>"): Any?
     public fun call(name: String, vararg args: Any?): Any?
     public fun callHelper(name: String, vararg args: Any?): Any?
+    public fun callWithThis(name: String, thisValue: Any?, vararg args: Any?): Any?        // fn.call(thisValue, ...args), result as call
+    public fun callHelperWithThis(name: String, thisValue: Any?, vararg args: Any?): Any?  // result as callHelper
+    public fun callRaw(name: String, vararg args: Any?): Any?                              // deep plain List/Map copies
+    public fun callRawWithThis(name: String, thisValue: Any?, vararg args: Any?): Any?
     public fun functionNames(): List<String>
     public fun get(name: String): Any?
     public fun put(name: String, value: Any?)

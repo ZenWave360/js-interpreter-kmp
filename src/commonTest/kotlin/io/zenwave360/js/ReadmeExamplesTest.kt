@@ -24,5 +24,11 @@ class ReadmeExamplesTest {
         assertEquals(model, engine.get("model"))
         engine.eval("console.log('x')")
         assertEquals(listOf("x"), lines)
+
+        val options = mapOf("hash" to emptyMap<String, Any?>())
+        engine.eval("function fullName(options) { return this.first + ' ' + this.last; }")
+        assertEquals("Ada Lovelace", engine.callHelperWithThis("fullName", mapOf("first" to "Ada", "last" to "Lovelace"), options))
+        engine.eval("function rows() { return [{ id: 1 }, { id: 2 }]; }")
+        assertEquals(listOf(mapOf("id" to 1), mapOf("id" to 2)), engine.callRaw("rows"))
     }
 }

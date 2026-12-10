@@ -10,7 +10,7 @@ Snapshots: `https://www.zenwave360.io/maven-snapshots/` (or `mavenLocal()` after
 
 ```kotlin
 repositories { maven("https://www.zenwave360.io/maven-snapshots/") { mavenContent { snapshotsOnly() } } }
-dependencies { implementation("io.zenwave360.js:js-interpreter-kmp:0.1.0-SNAPSHOT") }  // KMP; Java: js-interpreter-kmp-jvm
+dependencies { implementation("io.zenwave360.js:js-interpreter-kmp:0.1.1-SNAPSHOT") }  // KMP; Java: js-interpreter-kmp-jvm
 ```
 
 ## Usage
@@ -29,9 +29,24 @@ engine.eval("model.items.length + twice(4)")   // 10
 engine.eval("function cap(s, o) { return s.toUpperCase() + o.hash.suffix }", "helpers.js")
 engine.functionNames()                         // [cap]
 engine.callHelper("cap", "ab", mapOf("hash" to mapOf("suffix" to "!")))  // "AB!"
+
+// Handlebars.js-style helper: `this` = current template context, params = only the template ones
+engine.eval("function fullName(options) { return this.first + ' ' + this.last; }")
+engine.callHelperWithThis("fullName", mapOf("first" to "Ada", "last" to "Lovelace"), mapOf("hash" to emptyMap<String, Any?>()))  // "Ada Lovelace"
+
+// plain host values (new ArrayList / LinkedHashMap, recursively) instead of live views
+engine.eval("function rows() { return [{ id: 1 }, { id: 2 }]; }")
+engine.callRaw("rows")                         // [{id=1}, {id=2}]
 ```
 
-Java: same API (`new JsEngine()`, `setMaxSteps`, `eval`, `call`, `callHelper` with varargs).
+Java: same API (`new JsEngine()`, `setMaxSteps`, `eval`, `call`, `callHelper`, ... with varargs).
+
+| Call | `this` | Result |
+|---|---|---|
+| `call(name, ...args)` | `undefined` | live read-only views |
+| `callHelper(name, ...args)` | `undefined` | helper rule: string / boolean / number / `null`, else JS `String(value)` |
+| `callRaw(name, ...args)` | `undefined` | plain `List` / `Map` copies; host objects passed in come back as the same instance; functions and cycles throw |
+| `callWithThis` / `callHelperWithThis` / `callRawWithThis(name, thisValue, ...args)` | `thisValue` (read-only view; arrows keep lexical `this`) | as above |
 
 - **Host → JS**: primitives, `Number`, `Map<String,*>` / `List<*>` as live read-only views (cycles OK, writes throw `TypeError`), `JsHostFunction`.
 - **JS → host**: `undefined`/`null` → `null`; integral numbers → `Int`/`Long`, else `Double`; arrays/objects/Map/Set → read-only views (compared by identity: copy them before `equals`); functions → `JsFunctionHandle`; Date → epoch millis.

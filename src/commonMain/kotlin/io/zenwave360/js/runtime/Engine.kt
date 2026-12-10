@@ -242,22 +242,39 @@ internal class Engine {
      * [helper]: script-helper result (`docs/host-contract.md`): primitives as [HostBridge.toHost], any
      * other value as JS `String(value)` (its `toString` runs inside the budget).
      */
-    fun callFromHost(fn: JsCallable, args: List<Any?>, helper: Boolean = false): Any? {
+    fun callFromHost(fn: JsCallable, args: List<Any?>, helper: Boolean = false): Any? =
+        callFromHost(fn, NO_THIS, args, if (helper) ResultMode.HELPER else ResultMode.VIEW)
+
+    /**
+     * [callFromHost] with an explicit `this` ([NO_THIS] = `undefined`, else converted host -> JS like an
+     * argument: `fn.call(thisValue, ...args)`; arrow functions keep their lexical `this`) and a result [mode].
+     */
+    fun callFromHost(fn: JsCallable, thisValue: Any?, args: List<Any?>, mode: ResultMode): Any? {
         val b = bridge
         val jsArgs = arrayOfNulls<Any?>(args.size)
         for (i in args.indices) jsArgs[i] = b.toJs(args[i])
         val node = (fn as? JsFunctionNode)?.node
         try {
             return budgeted {
+                val jsThis = if (thisValue === NO_THIS) JsUndefined else b.toJs(thisValue)
                 val context = CoreContext(root, null, 0, node ?: Node(NodeType.ROOT), ContextScope.GLOBAL, bindings)
-                val result = JsFunctionPrototype.invoke(fn, context, JsUndefined, jsArgs)
+                val result = JsFunctionPrototype.invoke(fn, context, jsThis, jsArgs)
                 if (context.isError()) throw Interpreter.errorAsException(context, node ?: Node(NodeType.ROOT))
-                if (helper) helperResult(result, context, node) else b.toHost(result)
+                when (mode) {
+                    ResultMode.VIEW -> b.toHost(result)
+                    ResultMode.HELPER -> helperResult(result, context, node)
+                    ResultMode.RAW -> b.toHostRaw(result, context) {
+                        if (context.isError()) throw Interpreter.errorAsException(context, node ?: Node(NodeType.ROOT))
+                    }
+                }
             }
         } catch (e: Throwable) {
             throw hostFacing(e, node)
         }
     }
+
+    /** How [callFromHost] converts a result: live views ([HostBridge.toHost]), helper text, or deep host copies. */
+    enum class ResultMode { VIEW, HELPER, RAW }
 
     private fun helperResult(result: Any?, context: CoreContext, node: Node?): Any? {
         val v = if (result is JsPrimitive) result.jsValue else result
@@ -273,13 +290,17 @@ internal class Engine {
     }
 
     /** Calls the global function [name] from the host (TypeError when it is not a function). */
-    fun callFromHost(name: String, args: List<Any?>, helper: Boolean = false): Any? {
+    fun callFromHost(name: String, args: List<Any?>, helper: Boolean = false): Any? =
+        callFromHost(name, NO_THIS, args, if (helper) ResultMode.HELPER else ResultMode.VIEW)
+
+    /** Calls the global function [name] with an explicit `this` (TypeError when it is not a function). */
+    fun callFromHost(name: String, thisValue: Any?, args: List<Any?>, mode: ResultMode): Any? {
         val fn = root.get(name)
         if (fn !is JsCallable) {
             val what = if (!root.hasKey(name)) "not defined" else "not a function"
             throw EngineException("TypeError: $name is $what", null, "TypeError", "$name is $what")
         }
-        return callFromHost(fn, args, helper)
+        return callFromHost(fn, thisValue, args, mode)
     }
 
     /** Global function declarations evaluated so far whose binding still holds a function, declaration order. */
@@ -298,6 +319,9 @@ internal class Engine {
     fun remove(name: String) = bindings.remove(name)
 
     companion object {
+        /** No explicit `this` for [callFromHost]: the callee sees `undefined`. */
+        val NO_THIS = Any()
+
         const val DEFAULT_SOURCE_NAME = "<eval>"
 
         /** Parses [text] without evaluating it (tools that need positions and structure). */

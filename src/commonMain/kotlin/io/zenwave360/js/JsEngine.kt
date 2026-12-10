@@ -108,6 +108,37 @@ public class JsEngine {
     public fun callHelper(name: String, vararg args: Any?): Any? = engine.callFromHost(name, args.asList(), helper = true)
 
     /**
+     * [call] with an explicit `this`: JS `fn.call(thisValue, ...args)`. [thisValue] is converted host -> JS
+     * like an argument (a `Map` / `List` becomes a live read-only view, `null` is JS `null`); an arrow
+     * function keeps its lexical `this`. Result converted as [call]; same budgets and errors.
+     */
+    public fun callWithThis(name: String, thisValue: Any?, vararg args: Any?): Any? =
+        engine.callFromHost(name, thisValue, args.asList(), Engine.ResultMode.VIEW)
+
+    /**
+     * [callHelper] with an explicit `this` (Handlebars.js style: `this` = the current template context,
+     * [args] = the template params, by convention followed by the `options` map). Result converted as
+     * [callHelper].
+     */
+    public fun callHelperWithThis(name: String, thisValue: Any?, vararg args: Any?): Any? =
+        engine.callFromHost(name, thisValue, args.asList(), Engine.ResultMode.HELPER)
+
+    /**
+     * [call] returning plain host values instead of live views: a JS array or `Set` -> `List`, a JS `Map`
+     * (primitive keys) or any other object (own enumerable string keys, getters run) -> `Map`, recursively,
+     * as new mutable `ArrayList` / `LinkedHashMap` copies; primitives as [call] (`undefined` -> `null`,
+     * integral numbers -> `Int` / `Long`, `Date` -> epoch ms); a host `Map` / `List` passed in comes back as
+     * the same instance (not copied). A function or a cyclic value anywhere in the result is a `TypeError`
+     * [JsException]. The conversion runs under the same budgets.
+     */
+    public fun callRaw(name: String, vararg args: Any?): Any? =
+        engine.callFromHost(name, Engine.NO_THIS, args.asList(), Engine.ResultMode.RAW)
+
+    /** [callRaw] with an explicit `this`, as [callWithThis]. */
+    public fun callRawWithThis(name: String, thisValue: Any?, vararg args: Any?): Any? =
+        engine.callFromHost(name, thisValue, args.asList(), Engine.ResultMode.RAW)
+
+    /**
      * Names of the top-level `function` declarations evaluated so far by [eval], in first-declaration
      * order, whose global still holds a function. All names are listed (`_private` ones included: hosts
      * apply their own naming rules).

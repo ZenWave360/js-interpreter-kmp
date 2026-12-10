@@ -96,6 +96,61 @@ internal class HostBridge(private val engine: Engine) {
 
     //=== JS -> host ===================================================================================================
 
+    /**
+     * Deep JS -> host conversion (`JsEngine.callRaw`): arrays -> `ArrayList`, a JS `Set` -> `ArrayList`
+     * (insertion order), a JS `Map` -> `LinkedHashMap` (keys must convert to `String` / number / boolean /
+     * `null`), any other object -> `LinkedHashMap` of its own enumerable string keys (getters run under the
+     * budget), recursively; host views -> the original host object (not copied); primitives, `undefined`,
+     * `Date` as [toHost]. A function or a cycle is a `TypeError`. [check] rethrows a JS error a getter left in
+     * [ctx]. Graph walk by identity ([IdentityMap]), never `equals` / `hashCode` on JS values.
+     */
+    fun toHostRaw(value: Any?, ctx: CoreContext, check: () -> Unit): Any? = raw(value, ctx, check, IdentityMap())
+
+    private fun raw(v: Any?, ctx: CoreContext, check: () -> Unit, active: IdentityMap<Any>): Any? = when (v) {
+        is HostView -> v.raw
+        is JsCallable -> throw JsErrorException.typeError("a function cannot be returned as a host value")
+        is JsPrimitive, is JsDate -> toHost(v)
+        is JsArray -> nested(v, active) { ArrayList<Any?>(v.size).also { out -> for (i in 0 until v.size) out.add(raw(v.getIndexedValue(i, v, ctx).also { check() }, ctx, check, active)) } }
+        is JsSet -> nested(v, active) {
+            val out = ArrayList<Any?>(v.table.size)
+            var e = v.table.nextAfter(v.table.start)
+            while (e != null) {
+                out.add(raw(e.key, ctx, check, active))
+                e = v.table.nextAfter(e)
+            }
+            out
+        }
+        is JsMap -> nested(v, active) {
+            val out = LinkedHashMap<Any?, Any?>()
+            var e = v.table.nextAfter(v.table.start)
+            while (e != null) {
+                val k = raw(e.key, ctx, check, active)
+                if (k != null && k !is String && k !is Number && k !is Boolean) {
+                    throw JsErrorException.typeError("a Map key must be a string, number or boolean to be returned as a host value")
+                }
+                out[k] = raw(e.value, ctx, check, active)
+                e = v.table.nextAfter(e)
+            }
+            out
+        }
+        is ObjectLike -> nested(v, active) {
+            val out = LinkedHashMap<String, Any?>()
+            for (k in JsonStringifier.enumerableKeys(v)) out[k] = raw(v.getMember(k, v, ctx).also { check() }, ctx, check, active)
+            out
+        }
+        else -> toHost(v)
+    }
+
+    private inline fun nested(v: Any, active: IdentityMap<Any>, copy: () -> Any): Any {
+        if (active.get(v) != null) throw JsErrorException.typeError("a cyclic value cannot be returned as a host value")
+        active.put(v, v)
+        try {
+            return copy()
+        } finally {
+            active.remove(v)
+        }
+    }
+
     fun toHost(value: Any?): Any? = when (value) {
         null, JsUndefined -> null
         is String, is Boolean -> value
