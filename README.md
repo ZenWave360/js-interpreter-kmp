@@ -2,7 +2,7 @@
 
 Sandboxed JavaScript interpreter for Kotlin Multiplatform (JVM 17 + JS/Node) with a Java-friendly API. Runs small user scripts (template helpers, expressions) inside a host: no `require`, I/O, timers or Java interop; host data is exposed as live read-only views.
 
-Ported from [karate-js](https://github.com/karatelabs/karate) v2.1.4 (MIT), see [NOTICE](NOTICE).
+Ported from [karate-js](https://github.com/karatelabs/karate) v2.1.4 (MIT), see [NOTICE](NOTICE)
 
 ## Install
 
