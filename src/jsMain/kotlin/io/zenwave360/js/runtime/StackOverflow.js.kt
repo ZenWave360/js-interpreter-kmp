@@ -13,3 +13,6 @@ internal actual fun isStackOverflow(t: Throwable): Boolean {
 
 /** Kotlin/JS: no class initialization that an overflow could poison. */
 internal actual val classInitCanFailOnOverflow: Boolean = false
+
+/** Kotlin/JS: a real overflow is a catchable `RangeError`. */
+internal actual val platformMaxCallDepth: Int = 0

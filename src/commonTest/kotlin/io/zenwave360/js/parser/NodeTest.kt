@@ -57,7 +57,7 @@ class NodeTest {
     }
 
     @Test
-    fun `children, parent, text`() {
+    fun `children parent text`() {
         val t = tree()
         assertEquals(3, t.size)
         assertEquals("a", t.first().text)
@@ -120,7 +120,7 @@ class NodeTest {
     }
 
     @Test
-    fun `findFirstChild EOF ignores inner nodes (Q204)`() {
+    fun `findFirstChild EOF ignores inner nodes Q204`() {
         val t = tree()
         assertNull(t.findFirstChild(TokenType.EOF))
         t.add(leaf(tokens.size - 1))

@@ -24,6 +24,10 @@ val upstreamDir = providers.environmentVariable("UPSTREAM_DIR")
     .map { File(it).invariantSeparatorsPath }
     .orElse(rootDir.resolve(".upstream").invariantSeparatorsPath)
 
+// Kotlin/Native (mingwX64, linuxX64, linuxArm64, macosArm64): off by default, `-Pnative=true` enables.
+// Not published (CI workflows never pass it): consumers build it from source via `includeBuild`.
+val nativeEnabled = providers.gradleProperty("native").map { it == "true" }.getOrElse(false)
+
 val generateTestPaths by tasks.registering {
     val out = layout.buildDirectory.dir("generated/testPaths/kotlin")
     val moduleDir = layout.projectDirectory.asFile.invariantSeparatorsPath
@@ -75,6 +79,17 @@ kotlin {
             testTask { useMocha { timeout = if (test262Enabled) "3600s" else "60s" } }
         }
         useEsModules()
+    }
+    if (nativeEnabled) {
+        mingwX64 {
+            // Windows main thread defaults to 1 MB; the common tests assume a JVM-like call depth (README: Kotlin/Native)
+            binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
+                linkerOpts("-Wl,--stack,16777216")
+            }
+        }
+        linuxX64()
+        linuxArm64()
+        macosArm64()
     }
     explicitApi()
 

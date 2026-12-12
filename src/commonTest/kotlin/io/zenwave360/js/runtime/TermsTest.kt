@@ -114,14 +114,14 @@ class TermsTest {
     }
 
     @Test
-    fun `string to number rejects host number syntax (Q229)`() {
+    fun `string to number rejects host number syntax Q229`() {
         for (bad in listOf("1d", "1D", "1f", "1F", "0x1p3", "0x1.8p1", "1_0", "1__0", "0x1_0", "١٢")) {
             assertNum(nan, Terms.stringToNumber(bad), "'$bad'")
         }
     }
 
     @Test
-    fun `string to number whitespace (Q228)`() {
+    fun `string to number whitespace Q228`() {
         val spaces = "\u0009\u000B\u000C  ﻿       　\u000A\u000D  "
         assertNum(7.0, Terms.stringToNumber(spaces + "7" + spaces))
         assertNum(0.0, Terms.stringToNumber(spaces))
@@ -388,7 +388,7 @@ class TermsTest {
     }
 
     @Test
-    fun `host map and list operands are objects (Q235)`() {
+    fun `host map and list operands are objects Q235`() {
         val ctx = CoreContext()
         // Object.prototype.toString (J.010) makes a host map / list a plain "[object Object]" operand
         assertEquals("[object Object]", Terms.add(mutableMapOf<String, Any?>("a" to 1), "", ctx))
@@ -472,7 +472,7 @@ class TermsTest {
     }
 
     @Test
-    fun `toPrimitive honors @@toPrimitive`() {
+    fun `toPrimitive honors Symbol toPrimitive`() {
         val ctx = CoreContext()
         val seenHints = ArrayList<Any?>()
         val o = objWith(valueOf = { 99 })

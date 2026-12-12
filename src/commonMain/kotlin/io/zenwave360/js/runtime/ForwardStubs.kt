@@ -10,6 +10,12 @@ internal expect fun isStackOverflow(t: Throwable): Boolean
 internal expect val classInitCanFailOnOverflow: Boolean
 
 /**
+ * Hard cap on nested JS calls where a real stack overflow cannot be caught (Kotlin/Native: the process dies);
+ * applies even when [Engine.maxCallDepth] is 0 or larger. 0 = none (JVM, JS: overflow is a catchable error).
+ */
+internal expect val platformMaxCallDepth: Int
+
+/**
  * JSON text of a host value (maps, lists, engine objects): compact or two-space pretty; a cycle renders
  * as `"[Circular]"`, functions and `undefined` are omitted from objects (`null` in arrays and at the root).
  * No `toJSON` / replacer (no engine context); used by [SimpleObject.jsToString].

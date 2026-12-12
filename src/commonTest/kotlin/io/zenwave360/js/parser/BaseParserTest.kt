@@ -21,7 +21,7 @@ class BaseParserTest {
     // --- enter / exit
 
     @Test
-    fun `enter consumes, exit attaches to parent`() {
+    fun `enter consumes exit attaches to parent`() {
         val p = TestParser("a b")
         assertTrue(p.doEnter(NodeType.STATEMENT, IDENT))
         assertEquals(1, p.cursor)
@@ -153,7 +153,7 @@ class BaseParserTest {
     }
 
     @Test
-    fun `nesting depth beyond upstream cap works, then too much recursion (Q205)`() {
+    fun `nesting depth beyond upstream cap works then too much recursion Q205`() {
         val p = TestParser("a")
         repeat(1000) { p.doEnter(NodeType.EXPR) }
         val e = assertFailsWith<ParserException> { repeat(100) { p.doEnter(NodeType.EXPR) } }
@@ -226,7 +226,7 @@ class BaseParserTest {
     }
 
     @Test
-    fun `noLineTerminatorBefore after a whole expression (postfix)`() {
+    fun `noLineTerminatorBefore after a whole expression postfix`() {
         val p = TestParser("a.b\n++c")
         p.doEnter(NodeType.EXPR)
         p.doEnter(NodeType.REF_DOT_EXPR)

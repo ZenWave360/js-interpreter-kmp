@@ -32,7 +32,7 @@ class JsObjectTest {
     }
 
     @Test
-    fun `preventExtensions keeps updates, blocks new keys`() {
+    fun `preventExtensions keeps updates blocks new keys`() {
         val o = obj("a" to 1)
         o.setExtensible(false)
         assertFalse(o.isExtensible)
@@ -232,7 +232,7 @@ class JsObjectTest {
     }
 
     @Test
-    fun `intrinsics, tombstones`() {
+    fun `intrinsics tombstones`() {
         class WithIntrinsic : JsObject() {
             override fun resolveOwnIntrinsic(name: String): Any? = if (name == "length") 3 else null
             override fun getOwnAttrs(name: String): Int =
@@ -283,7 +283,7 @@ class JsObjectTest {
     }
 
     @Test
-    fun `frozen object still runs accessor setters (Q222)`() {
+    fun `frozen object still runs accessor setters Q222`() {
         val o = JsObject()
         var stored: Any? = null
         o.defineOwnAccessor("v", null, JsCallable { _, args -> stored = args[0]; null }, Attrs.DEFAULT)
@@ -293,7 +293,7 @@ class JsObjectTest {
     }
 
     @Test
-    fun `__proto__ assignment rejects cycles and non-extensible targets (Q221)`() {
+    fun `__proto__ assignment rejects cycles and non-extensible targets Q221`() {
         val a = JsObject()
         val b = JsObject(null, a)
         strict { a.putMember("__proto__", b) }

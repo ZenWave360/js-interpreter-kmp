@@ -71,7 +71,9 @@ internal class Engine {
 
     /** Enters a JS function call; deterministic `RangeError` past [maxCallDepth] (same on every platform). */
     fun enterCall() {
-        if (maxCallDepth > 0 && callDepth >= maxCallDepth) throw JsErrorException.rangeError("Maximum call stack size exceeded")
+        if ((maxCallDepth > 0 && callDepth >= maxCallDepth) || (platformMaxCallDepth > 0 && callDepth >= platformMaxCallDepth)) {
+            throw JsErrorException.rangeError("Maximum call stack size exceeded")
+        }
         callDepth++
     }
 

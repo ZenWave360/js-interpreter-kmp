@@ -49,7 +49,7 @@ class Test262HarnessTest {
     }
 
     @Test
-    fun `builds script with strict prefix, harness and includes`() {
+    fun `builds script with strict prefix harness and includes`() {
         val harness = { name: String -> "/*$name*/" }
         val strict = Test262Metadata.parse("/*---\nflags: [onlyStrict]\nincludes: [x.js]\n---*/")
         assertEquals("\"use strict\";\n/*assert.js*/\n/*sta.js*/\n/*x.js*/\nT", Test262Runner.buildScript(strict, "T", harness))

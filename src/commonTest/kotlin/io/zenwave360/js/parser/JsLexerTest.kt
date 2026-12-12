@@ -493,7 +493,7 @@ class JsLexerTest {
         JsLexer.tokenize(src).first { it.type == REGEX || it.type == SLASH || it.type == SLASH_EQ }.type
 
     @Test
-    fun `slash after closing brace depends on the brace (Q524)`() {
+    fun `slash after closing brace depends on the brace Q524`() {
         // object literal / function or class expression / placeholder: division
         for (src in listOf(
             "x = {} / 2", "({}) / 2", "x = {a: 1} / 2", "f({} / 2)", "[{} / 2]", "x = a ? {} / 2 : 1",
@@ -512,7 +512,7 @@ class JsLexerTest {
     }
 
     @Test
-    fun `template placeholder brace and keyword property names (Q524)`() {
+    fun `template placeholder brace and keyword property names Q524`() {
         // `}` closing `${` resumes template text: `/b/` is text
         assertEquals(listOf(BACKTICK, DOLLAR_L_CURLY, IDENT, R_CURLY, T_STRING, BACKTICK, EOF), primary("`\${a}/b/`"))
         assertEquals(SLASH, slashKind("x = `\${ {a: 1}.a }` / 2"))
