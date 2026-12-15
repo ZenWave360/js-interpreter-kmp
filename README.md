@@ -6,7 +6,7 @@ Ported from [karate-js](https://github.com/karatelabs/karate) v2.1.4 (MIT), see 
 
 ## Install
 
-Snapshots: `https://www.zenwave360.io/maven-snapshots/` (or `mavenLocal()` after `./gradlew publishToMavenLocal`).
+Maven Central publishes `js-interpreter-kmp` (KMP metadata), `-jvm` and `-js`. Snapshots: `https://www.zenwave360.io/maven-snapshots/` (or `mavenLocal()` after `./gradlew publishToMavenLocal`).
 
 ```kotlin
 repositories { maven("https://www.zenwave360.io/maven-snapshots/") { mavenContent { snapshotsOnly() } } }
@@ -85,6 +85,8 @@ sh tools/fetch-upstream.sh           # pinned karate + test262 sources into .ups
 ./gradlew jvmTest    --tests io.zenwave360.js.test262.Test262Test -Ptest262   # ~5 min
 ./gradlew jsNodeTest --tests io.zenwave360.js.test262.Test262Test -Ptest262   # ~40 min
 ```
+
+Kotlin/Native (`mingwX64`, `linuxX64`, `linuxArm64`, `macosArm64`) is not published: build it from source as a sibling, `includeBuild("../js-interpreter-kmp")` in your `settings.gradle.kts` and run with `-Pnative=true` (or `native=true` in `~/.gradle/gradle.properties`; the consumer's own `gradle.properties` does not reach the included build).
 
 test262 is a conformance suite against a pinned subset ([test262-subset.txt](test262-subset.txt)): out-of-scope features are `skip-*`, known gaps are `known-fail` with an open question ([docs/open-questions.md](docs/open-questions.md)). Strict: any FAIL or unexpected pass fails. JVM: 18,169 pass / 0 fail / 124 known-fail / 3,246 skipped. CI: on demand via [test262.yml](.github/workflows/test262.yml), not in `build`.
 
