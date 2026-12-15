@@ -18,11 +18,28 @@ public fun interface JsHostFunction {
  * returned maps / lists). [call] runs it in its engine under that engine's step / time budget (fresh
  * budget when called from outside any evaluation): `this` is `undefined`, [args] are converted host ->
  * JS and the result JS -> host; a JS throw surfaces as a [JsException]. Passed back to JS, it is the
- * original function again.
+ * original function again. The `call*` methods mirror [JsEngine]'s by-name calls (explicit `this`, helper
+ * and raw result rules) for a function obtained by reference ([JsEngine.getFunction],
+ * [JsEngine.evalFunctions]). Implemented by the engine only (not meant for host implementation).
  */
 public interface JsFunctionHandle : JsHostFunction {
     /** The function's `name` (`""` when anonymous). */
     public val name: String
+
+    /** As [JsEngine.callWithThis]: `fn.call(thisValue, ...args)`, result as [call]. */
+    public fun callWithThis(thisValue: Any?, vararg args: Any?): Any?
+
+    /** As [JsEngine.callHelper]: `this` = `undefined`, helper result rule. */
+    public fun callHelper(vararg args: Any?): Any?
+
+    /** As [JsEngine.callHelperWithThis]. */
+    public fun callHelperWithThis(thisValue: Any?, vararg args: Any?): Any?
+
+    /** As [JsEngine.callRaw]: plain host `List` / `Map` copies. */
+    public fun callRaw(vararg args: Any?): Any?
+
+    /** As [JsEngine.callRawWithThis]. */
+    public fun callRawWithThis(thisValue: Any?, vararg args: Any?): Any?
 }
 
 /** Sink for `console.log` / `info` / `warn` / `error` / `debug` (see [JsEngine.logger]). */

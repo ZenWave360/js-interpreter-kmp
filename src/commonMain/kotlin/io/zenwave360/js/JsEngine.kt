@@ -44,6 +44,19 @@ public class JsEngine {
             engine.maxSteps = value
         }
 
+    /**
+     * Max nested JS function calls, callbacks from built-ins (`map`, `sort`, getters, `toJSON`) included;
+     * past it a JS `RangeError` ("Maximum call stack size exceeded"), catchable by the script, identical on
+     * every platform. Default 100; 0 = only the platform stack. Raise it only together with a bigger thread
+     * stack (JVM: run the engine on `Thread(null, task, "js", stackSize)`), see README.
+     */
+    public var maxCallDepth: Int
+        get() = engine.maxCallDepth
+        set(value) {
+            require(value >= 0) { "maxCallDepth must be >= 0" }
+            engine.maxCallDepth = value
+        }
+
     /** Wall-clock budget per [eval] in milliseconds; 0 (default) = unlimited. */
     public var timeoutMillis: Long
         get() = engine.timeoutMillis
@@ -93,6 +106,65 @@ public class JsEngine {
      * JS `String(value)` (its `toString` runs under the budget; a throw there is a [JsException]).
      */
     public fun callHelper(name: String, vararg args: Any?): Any? = engine.callFromHost(name, args.asList(), helper = true)
+
+    /**
+     * [call] with an explicit `this`: JS `fn.call(thisValue, ...args)`. [thisValue] is converted host -> JS
+     * like an argument (a `Map` / `List` becomes a live read-only view, `null` is JS `null`); an arrow
+     * function keeps its lexical `this`. Result converted as [call]; same budgets and errors.
+     */
+    public fun callWithThis(name: String, thisValue: Any?, vararg args: Any?): Any? =
+        engine.callFromHost(name, thisValue, args.asList(), Engine.ResultMode.VIEW)
+
+    /**
+     * [callHelper] with an explicit `this` (Handlebars.js style: `this` = the current template context,
+     * [args] = the template params, by convention followed by the `options` map). Result converted as
+     * [callHelper].
+     */
+    public fun callHelperWithThis(name: String, thisValue: Any?, vararg args: Any?): Any? =
+        engine.callFromHost(name, thisValue, args.asList(), Engine.ResultMode.HELPER)
+
+    /**
+     * [call] returning plain host values instead of live views: a JS array or `Set` -> `List`, a JS `Map`
+     * (primitive keys) or any other object (own enumerable string keys, getters run) -> `Map`, recursively,
+     * as new mutable `ArrayList` / `LinkedHashMap` copies; primitives as [call] (`undefined` -> `null`,
+     * integral numbers -> `Int` / `Long`, `Date` -> epoch ms); a host `Map` / `List` passed in comes back as
+     * the same instance (not copied). A function or a cyclic value anywhere in the result is a `TypeError`
+     * [JsException]. The conversion runs under the same budgets.
+     */
+    public fun callRaw(name: String, vararg args: Any?): Any? =
+        engine.callFromHost(name, Engine.NO_THIS, args.asList(), Engine.ResultMode.RAW)
+
+    /** [callRaw] with an explicit `this`, as [callWithThis]. */
+    public fun callRawWithThis(name: String, thisValue: Any?, vararg args: Any?): Any? =
+        engine.callFromHost(name, thisValue, args.asList(), Engine.ResultMode.RAW)
+
+    /**
+     * The global [name] as a callable handle (see [JsFunctionHandle] for its `call*` methods); `null` when
+     * unbound or not a function. The handle keeps that function even if the global is reassigned later.
+     */
+    public fun getFunction(name: String): JsFunctionHandle? = engine.bridge.toHost(engine.root.get(name)) as? JsFunctionHandle
+
+    /**
+     * Evaluates a script in its own top-level scope and returns its top-level `function` declarations by
+     * name (source order) as handles. The script's declarations (`function`, `var`, `let`, `const`) stay in
+     * that scope: nothing is added to the globals or to [functionNames], so scripts that declare the same
+     * names do not collide (one per template `{{{{js}}}}` block); calls between its own functions resolve
+     * within the script. Built-ins, [put] globals and globals declared by [eval] stay visible. Runs under
+     * the budgets; a syntax error or an uncaught throw is a [JsException].
+     */
+    @JvmOverloads
+    public fun evalFunctions(source: String, sourceName: String = "<eval>"): Map<String, JsFunctionHandle> {
+        val fns = try {
+            engine.evalScoped(source, sourceName)
+        } catch (e: ParserException) {
+            throw JsException(
+                e.message ?: "SyntaxError", e, "SyntaxError", e.message?.substringBefore('\n'), sourceName, e.line, e.column,
+            )
+        }
+        val out = LinkedHashMap<String, JsFunctionHandle>()
+        for ((name, fn) in fns) out[name] = engine.bridge.toHost(fn) as JsFunctionHandle
+        return out
+    }
 
     /**
      * Names of the top-level `function` declarations evaluated so far by [eval], in first-declaration

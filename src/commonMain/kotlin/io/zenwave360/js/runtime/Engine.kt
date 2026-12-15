@@ -32,7 +32,7 @@ internal expect fun setCurrentEngine(engine: Engine?)
 internal class Engine {
 
     init {
-        ErrorClassesWarmup.ensure()
+        RuntimeWarmup.ensure()
     }
 
     /** Single global store, shared with [root] (hidden entries: lazy built-ins, [putRootBinding]). */
@@ -62,6 +62,24 @@ internal class Engine {
 
     /** Wall-clock budget per outermost eval in milliseconds; 0 = unlimited. */
     var timeoutMillis: Long = 0
+
+    /** Max nested JS function calls (incl. callbacks from built-ins); 0 = unlimited (platform stack only). */
+    var maxCallDepth: Int = DEFAULT_MAX_CALL_DEPTH
+
+    /** Current nesting of JS function calls. */
+    private var callDepth = 0
+
+    /** Enters a JS function call; deterministic `RangeError` past [maxCallDepth] (same on every platform). */
+    fun enterCall() {
+        if ((maxCallDepth > 0 && callDepth >= maxCallDepth) || (platformMaxCallDepth > 0 && callDepth >= platformMaxCallDepth)) {
+            throw JsErrorException.rangeError("Maximum call stack size exceeded")
+        }
+        callDepth++
+    }
+
+    fun exitCall() {
+        callDepth--
+    }
 
     /** Local time zone for `Date` (`null` = system default); injectable for deterministic tests (J.015). */
     var dateZone: TimeZone? = null
@@ -131,6 +149,7 @@ internal class Engine {
     /** Runs [block] as an eval: the outermost one starts a fresh budget and establishes [current]. */
     fun <T> budgeted(block: () -> T): T {
         if (evalDepth == 0) {
+            callDepth = 0
             steps = 0
             deadline = if (timeoutMillis > 0) TimeSource.Monotonic.markNow() + timeoutMillis.milliseconds else null
         }
@@ -180,6 +199,35 @@ internal class Engine {
         }
     }
 
+    /**
+     * Evaluates [text] in its own top-level scope (child of the global one): its `var` / `let` / `const` /
+     * function declarations stay in that scope, so two scripts can declare the same names; built-ins, host
+     * globals and earlier global declarations stay visible. Returns the top-level function declarations
+     * (source order) that still hold a function after the run, bound to that scope.
+     */
+    fun evalScoped(text: String, sourceName: String): Map<String, JsCallable> {
+        val program = parse(Source(text, sourceName))
+        val names = LinkedHashSet<String>()
+        for (i in 0 until program.size) {
+            val stmt = program[i]
+            if (Interpreter.isFunctionDeclarationStatement(stmt)) names.add(stmt.first()[1].text)
+        }
+        val local = BindingsStore()
+        try {
+            budgeted {
+                root.evalId++
+                val parent = CoreContext(root, null, -1, Node(NodeType.ROOT), ContextScope.GLOBAL, bindings)
+                val context = CoreContext(root, parent, 0, program, ContextScope.GLOBAL, local)
+                Interpreter.eval(program, context)
+            }
+        } catch (e: Throwable) {
+            throw hostFacing(e, program)
+        }
+        val out = LinkedHashMap<String, JsCallable>()
+        for (n in names) (local.getMember(n) as? JsCallable)?.let { out[n] = it }
+        return out
+    }
+
     /** [eval] for the public API: the raw JS completion value (the caller converts with [bridge]). */
     fun evalForHost(text: String, sourceName: String): Any? = evalInternal(parse(Source(text, sourceName)), null, false)
 
@@ -225,22 +273,39 @@ internal class Engine {
      * [helper]: script-helper result (`docs/host-contract.md`): primitives as [HostBridge.toHost], any
      * other value as JS `String(value)` (its `toString` runs inside the budget).
      */
-    fun callFromHost(fn: JsCallable, args: List<Any?>, helper: Boolean = false): Any? {
+    fun callFromHost(fn: JsCallable, args: List<Any?>, helper: Boolean = false): Any? =
+        callFromHost(fn, NO_THIS, args, if (helper) ResultMode.HELPER else ResultMode.VIEW)
+
+    /**
+     * [callFromHost] with an explicit `this` ([NO_THIS] = `undefined`, else converted host -> JS like an
+     * argument: `fn.call(thisValue, ...args)`; arrow functions keep their lexical `this`) and a result [mode].
+     */
+    fun callFromHost(fn: JsCallable, thisValue: Any?, args: List<Any?>, mode: ResultMode): Any? {
         val b = bridge
         val jsArgs = arrayOfNulls<Any?>(args.size)
         for (i in args.indices) jsArgs[i] = b.toJs(args[i])
         val node = (fn as? JsFunctionNode)?.node
         try {
             return budgeted {
+                val jsThis = if (thisValue === NO_THIS) JsUndefined else b.toJs(thisValue)
                 val context = CoreContext(root, null, 0, node ?: Node(NodeType.ROOT), ContextScope.GLOBAL, bindings)
-                val result = JsFunctionPrototype.invoke(fn, context, JsUndefined, jsArgs)
+                val result = JsFunctionPrototype.invoke(fn, context, jsThis, jsArgs)
                 if (context.isError()) throw Interpreter.errorAsException(context, node ?: Node(NodeType.ROOT))
-                if (helper) helperResult(result, context, node) else b.toHost(result)
+                when (mode) {
+                    ResultMode.VIEW -> b.toHost(result)
+                    ResultMode.HELPER -> helperResult(result, context, node)
+                    ResultMode.RAW -> b.toHostRaw(result, context) {
+                        if (context.isError()) throw Interpreter.errorAsException(context, node ?: Node(NodeType.ROOT))
+                    }
+                }
             }
         } catch (e: Throwable) {
             throw hostFacing(e, node)
         }
     }
+
+    /** How [callFromHost] converts a result: live views ([HostBridge.toHost]), helper text, or deep host copies. */
+    enum class ResultMode { VIEW, HELPER, RAW }
 
     private fun helperResult(result: Any?, context: CoreContext, node: Node?): Any? {
         val v = if (result is JsPrimitive) result.jsValue else result
@@ -256,13 +321,17 @@ internal class Engine {
     }
 
     /** Calls the global function [name] from the host (TypeError when it is not a function). */
-    fun callFromHost(name: String, args: List<Any?>, helper: Boolean = false): Any? {
+    fun callFromHost(name: String, args: List<Any?>, helper: Boolean = false): Any? =
+        callFromHost(name, NO_THIS, args, if (helper) ResultMode.HELPER else ResultMode.VIEW)
+
+    /** Calls the global function [name] with an explicit `this` (TypeError when it is not a function). */
+    fun callFromHost(name: String, thisValue: Any?, args: List<Any?>, mode: ResultMode): Any? {
         val fn = root.get(name)
         if (fn !is JsCallable) {
             val what = if (!root.hasKey(name)) "not defined" else "not a function"
             throw EngineException("TypeError: $name is $what", null, "TypeError", "$name is $what")
         }
-        return callFromHost(fn, args, helper)
+        return callFromHost(fn, thisValue, args, mode)
     }
 
     /** Global function declarations evaluated so far whose binding still holds a function, declaration order. */
@@ -281,6 +350,9 @@ internal class Engine {
     fun remove(name: String) = bindings.remove(name)
 
     companion object {
+        /** No explicit `this` for [callFromHost]: the callee sees `undefined`. */
+        val NO_THIS = Any()
+
         const val DEFAULT_SOURCE_NAME = "<eval>"
 
         /** Parses [text] without evaluating it (tools that need positions and structure). */
@@ -314,20 +386,7 @@ internal class Engine {
 }
 
 /**
- * Initializes the error-path classes once, at engine creation and on a shallow stack. On the JVM a
- * class first initialized while handling a stack overflow can fail its static init
- * (`ExceptionInInitializerError`) and then stays unusable for the whole JVM (`NoClassDefFoundError`
- * on every later JS error).
+ * Default [Engine.maxCallDepth]. Measured worst case (callbacks through `replace`/`toJSON`/`sort`) before a
+ * real stack overflow: ~250 nested calls on a 1 MB JVM thread stack, ~96 on 512 KB (OQ112).
  */
-internal object ErrorClassesWarmup {
-    init {
-        val range = JsErrorException.rangeError("warmup")
-        val uninit = JsErrorException.uninitialized("warmup")
-        isStackOverflow(range)
-        EngineException.at(range.message ?: "", range, range.errorName, range.jsMessage, null as Node?)
-        uninit.errorName
-        JsErrorException.wrap(IllegalStateException("warmup")).jsMessage
-    }
-
-    fun ensure() = Unit
-}
+internal const val DEFAULT_MAX_CALL_DEPTH = 100

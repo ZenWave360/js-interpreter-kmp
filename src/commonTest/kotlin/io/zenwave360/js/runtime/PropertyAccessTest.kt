@@ -51,7 +51,7 @@ class PropertyAccessTest {
     }
 
     @Test
-    fun `an own null stays null, an inherited null reads as undefined`() {
+    fun `an own null stays null an inherited null reads as undefined`() {
         assertNull(get(obj("n" to null), "n"))
         assertSame(Terms.UNDEFINED, get(obj(proto = obj("n" to null)), "n"))
     }
@@ -109,7 +109,7 @@ class PropertyAccessTest {
     // ---- by index ---------------------------------------------------------------------------
 
     @Test
-    fun `dense integer index on lists, arrays and strings`() {
+    fun `dense integer index on lists arrays and strings`() {
         val list = listOf(10, 20, null)
         assertEquals(20, idx(list, 1))
         assertEquals(20, idx(list, 1.0))
@@ -149,7 +149,7 @@ class PropertyAccessTest {
     }
 
     @Test
-    fun `integer index on number or boolean primitives reads undefined (Q238)`() {
+    fun `integer index on number or boolean primitives reads undefined Q238`() {
         assertSame(Terms.UNDEFINED, idx(5, 0))
         assertSame(Terms.UNDEFINED, idx(true, 1))
     }
@@ -203,7 +203,7 @@ class PropertyAccessTest {
     }
 
     @Test
-    fun `get-only accessor drops the write (sloppy) or throws (strict)`() {
+    fun `get-only accessor drops the write sloppy or throws strict`() {
         val o = JsObject()
         o.defineOwnAccessor("x", JsCallable { _, _ -> 1 }, null, Attrs.DEFAULT)
         set(o, "x", 2)
@@ -231,13 +231,13 @@ class PropertyAccessTest {
     }
 
     @Test
-    fun `setting on null or undefined throws instead of touching scope (Q238)`() {
+    fun `setting on null or undefined throws instead of touching scope Q238`() {
         assertFailsWith<JsErrorException> { set(null, "x", 1) }
         assertFailsWith<JsErrorException> { set(Terms.UNDEFINED, "x", 1) }
     }
 
     @Test
-    fun `setting on a primitive is a no-op sloppy and a TypeError strict (Q238)`() {
+    fun `setting on a primitive is a no-op sloppy and a TypeError strict Q238`() {
         set("abc", "x", 1)
         set(5, "x", 1)
         assertFailsWith<JsErrorException> { set("abc", "x", 1, strict = true) }

@@ -415,7 +415,7 @@ class ScriptHelperContractTest {
 
     @Test
     fun unguardedRecursionHitsTheBudget() {
-        val s = HelperSet(emptySet(), listOf("helpers/graph.js" to graphJs)) { it.maxSteps = 500 }
+        val s = HelperSet(emptySet(), listOf("helpers/graph.js" to graphJs)) { it.maxSteps = 100 } // below stack depth on any CI (OQ112)
         val order = (cyclicModel()["entities"] as List<*>)[0]
         assertFailsWith<JsBudgetExceededException> { s.call("unguarded", order) }
         // the engine stays usable, each call gets a fresh budget

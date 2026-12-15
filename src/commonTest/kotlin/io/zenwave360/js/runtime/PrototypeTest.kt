@@ -45,7 +45,7 @@ class PrototypeTest {
     }
 
     @Test
-    fun `builtin function objects are per engine (Q532)`() {
+    fun `builtin function objects are per engine Q532`() {
         val p = Proto()
         val e1 = Engine()
         val e2 = Engine()
@@ -113,7 +113,7 @@ class PrototypeTest {
     }
 
     @Test
-    fun `non configurable builtin survives delete, non writable ignores writes (Q223)`() {
+    fun `non configurable builtin survives delete non writable ignores writes Q223`() {
         val p = Proto()
         val prev = Engine.enter(Engine())
         try {

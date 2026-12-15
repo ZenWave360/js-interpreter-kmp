@@ -32,6 +32,8 @@ jobs:
       version: ${{ inputs.version }}
       development-version: ${{ inputs.developmentVersion }}
       artifact-id: js-interpreter-kmp
+      # root KMP metadata + jvm + js; native is never built in CI (-Pnative, includeBuild only)
+      central-publications: "jvm|js|kotlinMultiplatform"
     secrets:
       CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
       CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}

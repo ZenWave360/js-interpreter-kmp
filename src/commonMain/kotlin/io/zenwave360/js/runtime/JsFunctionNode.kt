@@ -114,13 +114,17 @@ internal class JsFunctionNode(
     /** Called with a prepared call context (closure, `this`, strictness). */
     fun bindArgsAndExecute(functionContext: CoreContext, parentContext: CoreContext, args: Array<Any?>): Any? {
         // function entry is a budget safe point (unbounded recursion under try/catch)
-        functionContext.root.engine.step()
+        val engine = functionContext.root.engine
+        engine.step()
+        engine.enterCall()
         functionContext.callee = this
         try {
             return executeBody(functionContext, parentContext, args)
         } catch (t: Throwable) {
             if (isStackOverflow(t)) throw JsErrorException.rangeError("Maximum call stack size exceeded")
             throw t
+        } finally {
+            engine.exitCall()
         }
     }
 
