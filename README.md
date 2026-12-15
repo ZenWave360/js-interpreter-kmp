@@ -6,12 +6,13 @@ Ported from [karate-js](https://github.com/karatelabs/karate) v2.1.4 (MIT), see 
 
 ## Install
 
-Maven Central publishes `js-interpreter-kmp` (KMP metadata), `-jvm` and `-js`. Snapshots: `https://www.zenwave360.io/maven-snapshots/` (or `mavenLocal()` after `./gradlew publishToMavenLocal`).
+Maven Central: `js-interpreter-kmp` (KMP metadata), `-jvm` and `-js`.
 
 ```kotlin
-repositories { maven("https://www.zenwave360.io/maven-snapshots/") { mavenContent { snapshotsOnly() } } }
-dependencies { implementation("io.zenwave360.js:js-interpreter-kmp:0.1.1-SNAPSHOT") }  // KMP; Java: js-interpreter-kmp-jvm
+dependencies { implementation("io.zenwave360.js:js-interpreter-kmp:0.1.0") }  // KMP; Java/Maven: js-interpreter-kmp-jvm
 ```
+
+Snapshots (`develop`, `0.2.0-SNAPSHOT`): `repositories { maven("https://www.zenwave360.io/maven-snapshots/") { mavenContent { snapshotsOnly() } } }`, or `mavenLocal()` after `./gradlew publishToMavenLocal`.
 
 ## Usage
 
