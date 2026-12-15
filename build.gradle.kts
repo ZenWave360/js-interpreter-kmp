@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.zenwave360.js"
-version = "0.1.0"
+version = "0.2.0-SNAPSHOT"
 
 repositories {
     mavenCentral()
