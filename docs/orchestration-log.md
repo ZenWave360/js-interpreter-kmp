@@ -39,3 +39,4 @@ Running notes for the owner (unattended mode: advance through the manifest, inte
 - 2026-12-09: OQ112 recursion depth: maxCallDepth (default 100, deterministic RangeError JVM/JS), JVM RuntimeWarmup at first engine (~1 s/JVM, replaces error-class warm-up), README big-stack thread recipe. Measured worst case before real overflow: ~250 calls @1 MB, ~96 @512 KB.
 - 2026-12-10: host API for zenwave-sdk Handlebars helpers: callWithThis / callHelperWithThis (explicit `this`), callRaw / callRawWithThis (deep plain List/Map results, host instances passed through); 0.1.1-SNAPSHOT. 13 tests (JVM + JS).
 - 2026-12-10: getFunction(name), evalFunctions(source) (own scope per script, no global collisions), call* methods on JsFunctionHandle. 5 tests (JVM + JS).
+- 2026-12-27: Q554 fixed: `bad().x` / `bad()[i]` propagate the error of `bad()` (found from zenwave-sdk template helpers). Test in AbruptCompletionShortCircuitTest.
