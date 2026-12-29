@@ -542,6 +542,8 @@ internal object PropertyAccess {
      * projection returns, so a getter running a nested same-context call cannot leave a stale receiver.
      * QUIRK Q237 (fixed): upstream rewrapped any exception of the base expression in a
      * `RuntimeException("expression: ...")`, losing the JS error (name, value) before a script `catch`.
+     * QUIRK Q554 (fixed): upstream read the member of a base (or with an index) that had thrown, so
+     * `bad().x` failed with a TypeError on null instead of the error of `bad()`.
      */
     private fun resolveRefDot(node: Node, context: CoreContext, functionCall: Boolean, wantReceiver: Boolean): Any? {
         val name: String?
@@ -553,21 +555,25 @@ internal object PropertyAccess {
             obj = Interpreter.eval(node.first(), context)
             // Propagate short-circuit from a deeper ?. step; a local ?. fires here.
             if (obj === SHORT_CIRCUITED) return SHORT_CIRCUITED
+            if (context.isError()) return UNDEFINED
             if (optional && (obj == null || obj === UNDEFINED)) return SHORT_CIRCUITED
         } else {
             optional = true
             if (node[1].type == NodeType.REF_BRACKET_EXPR) {
                 val base = Interpreter.eval(node.first(), context)
                 if (base === SHORT_CIRCUITED) return SHORT_CIRCUITED
+                if (context.isError()) return UNDEFINED
                 // ?.[expr] fires here: the index is not evaluated when short-circuiting
                 if (base == null || base === UNDEFINED) return SHORT_CIRCUITED
                 val index = Interpreter.eval(node[1][2], context)
+                if (context.isError()) return UNDEFINED
                 val v = getByIndex(base, index, false, context, functionCall)
                 if (wantReceiver) context.callReceiver = base
                 return v
             }
             obj = Interpreter.eval(node.first(), context)
             if (obj === SHORT_CIRCUITED) return SHORT_CIRCUITED
+            if (context.isError()) return UNDEFINED
             name = null
         }
         val target = if (functionCall) (Terms.toJsValue(obj) ?: obj) else obj
@@ -584,7 +590,9 @@ internal object PropertyAccess {
     private fun getRefBracketExpr(node: Node, context: CoreContext, functionCall: Boolean): Any? {
         val obj = Interpreter.eval(node.first(), context)
         if (obj === SHORT_CIRCUITED) return SHORT_CIRCUITED
+        if (context.isError()) return UNDEFINED
         val index = Interpreter.eval(node[2], context)
+        if (context.isError()) return UNDEFINED
         return getByIndex(obj, index, false, context, functionCall)
     }
 
@@ -620,7 +628,9 @@ internal object PropertyAccess {
     private fun getCallableRefBracketExpr(node: Node, context: CoreContext): Any? {
         val obj = Interpreter.eval(node.first(), context)
         if (obj === SHORT_CIRCUITED) return SHORT_CIRCUITED
+        if (context.isError()) return UNDEFINED
         val index = Interpreter.eval(node[2], context)
+        if (context.isError()) return UNDEFINED
         val result = getByIndex(obj, index, false, context, true)
         context.callReceiver = obj
         return result

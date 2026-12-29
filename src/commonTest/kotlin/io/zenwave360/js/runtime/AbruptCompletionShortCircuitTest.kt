@@ -62,4 +62,23 @@ internal class AbruptCompletionShortCircuitTest : EvalSupport() {
         trace("LR", "[ok('L'), ok('R')]")
         trace("LRF", "(function f(x, y) { s += 'F' })(ok('L'), ok('R'))")
     }
+
+    /** The error of the base (or index) of a member access is the one that propagates, not a TypeError on its null result. */
+    @Test
+    fun thrownBaseOrIndexKeepsItsError() {
+        for (expression in listOf(
+            "bad().x", "bad()[0]", "bad()['x']", "bad()[ok('R')]", "bad().x.y", "bad().x()", "bad()['x']()", "(bad().x)()",
+            "bad()?.x", "bad()?.[ok('R')]", "bad()?.()", "bad().x`t`", "typeof bad().x", "null[bad()]", "({})[bad()]",
+            "({})?.[bad()]", "({})[bad()]()", "bad().x = ok('R')", "bad().x += ok('R')", "bad().x++", "delete bad().x",
+        )) {
+            assertEquals(
+                "the real message|",
+                eval(
+                    "var s = ''; function bad() { throw new Error('the real message') } function ok(t) { s += t; return 1 } " +
+                        "var m = 'none'; try { $expression } catch (e) { m = e.message } m + '|' + s",
+                ),
+                expression,
+            )
+        }
+    }
 }
