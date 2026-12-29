@@ -29,13 +29,15 @@ jobs:
   release:
     uses: ZenWave360/release-workflows/.github/workflows/release-gradle.yml@main
     with:
+      publish-git-releases: true
       version: ${{ inputs.version }}
       development-version: ${{ inputs.developmentVersion }}
       artifact-id: js-interpreter-kmp
-      # root KMP metadata + jvm + js; native is never built in CI (-Pnative, includeBuild only)
+      # root KMP metadata + jvm + js (asyncapi-tools consumes -js); native is never built in CI (-Pnative, includeBuild only)
       central-publications: "jvm|js|kotlinMultiplatform"
     secrets:
       CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
       CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
       SIGN_KEY: ${{ secrets.SIGN_KEY }}
       SIGN_KEY_PASS: ${{ secrets.SIGN_KEY_PASS }}
+      GIT_PUBLISHER_TOKEN: ${{ secrets.GIT_PUBLISHER_TOKEN }}

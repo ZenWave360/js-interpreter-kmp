@@ -9,10 +9,10 @@ Ported from [karate-js](https://github.com/karatelabs/karate) v2.1.4 (MIT), see 
 Maven Central: `js-interpreter-kmp` (KMP metadata), `-jvm` and `-js`.
 
 ```kotlin
-dependencies { implementation("io.zenwave360.js:js-interpreter-kmp:0.1.0") }  // KMP; Java/Maven: js-interpreter-kmp-jvm
+dependencies { implementation("io.zenwave360.js:js-interpreter-kmp:0.2.0") }  // KMP; Java/Maven: js-interpreter-kmp-jvm
 ```
 
-Snapshots (`develop`, `0.2.0-SNAPSHOT`): `repositories { maven("https://www.zenwave360.io/maven-snapshots/") { mavenContent { snapshotsOnly() } } }`, or `mavenLocal()` after `./gradlew publishToMavenLocal`.
+Snapshots (`develop`): `repositories { maven("https://www.zenwave360.io/maven-snapshots/") { mavenContent { snapshotsOnly() } } }`, or `mavenLocal()` after `./gradlew publishToMavenLocal`.
 
 ## Usage
 
